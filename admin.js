@@ -1,0 +1,738 @@
+/* Via Italia – Admin dashboard */
+(function () {
+  'use strict';
+  var esc = VI.esc;
+  var app = document.getElementById('app');
+  var SKEY = 'vi-admin-session';
+
+  var S = { auth: null, config: null, rate: null, list: null, meta: null, bundle: null, filters: { q: '', status: '', pay: '', svc: '', sort: 'updated' } };
+  try { S.auth = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch (e) { S.auth = null; }
+
+  var STATUS_COLOR = {
+    'Draft': 'gray', 'Pending Review': 'blue', 'Documents Missing': 'amber', 'In Progress': 'violet',
+    'Submitted': 'violet', 'Visa Approved': 'green', 'Visa Rejected': 'red', 'Withdrawn': 'gray'
+  };
+  var PAY_COLOR = { 'Unpaid': 'red', 'Partial': 'amber', 'Paid in Full': 'green' };
+  var DOC_COLOR = { 'Pending': 'blue', 'Approved': 'green', 'Re-upload requested': 'amber', 'Replaced': 'gray', 'Removed': 'gray' };
+  var FIELD_LABELS = {
+    fullName: 'Full name', dateOfBirth: 'Date of birth', gender: 'Gender', nationality: 'Nationality', city: 'City',
+    email: 'Email', whatsapp: 'WhatsApp', phone: 'Other phone', qualification: 'Latest qualification', institution: 'School / university',
+    major: 'Major', graduationYear: 'Graduation year', gpa: 'GPA / grade', militaryStatus: 'Military status',
+    languageCert: 'English certificate', languageScore: 'Score', targetLevel: 'Study level', targetProgram: 'Target programme',
+    targetUniversities: 'Target universities', intake: 'Preferred intake', reason: 'Why Italy'
+  };
+  var GROUPS = {
+    personal: ['fullName', 'dateOfBirth', 'gender', 'nationality', 'city', 'email', 'whatsapp', 'phone'],
+    academic: ['qualification', 'institution', 'major', 'graduationYear', 'gpa', 'militaryStatus', 'languageCert', 'languageScore', 'targetLevel', 'targetProgram', 'targetUniversities', 'intake', 'reason']
+  };
+
+  function chip(text, color) { return '<span class="chip ' + (color || 'gray') + '">' + esc(text) + '</span>'; }
+  function svcNames(keys) {
+    if (!S.config) return keys.join(', ');
+    if (keys.length === S.config.services.length) return 'Complete Package';
+    return S.config.services.filter(function (s) { return keys.indexOf(s.key) >= 0; }).map(function (s) { return s.name.replace(' & Assistance in Italy', ''); }).join(' + ');
+  }
+  function age(dob) { if (!dob) return ''; var a = Math.floor((Date.now() - new Date(dob).getTime()) / 31557600000); return isFinite(a) ? a : ''; }
+
+  async function call(action, payload) {
+    try {
+      return await VI.api(action, Object.assign({ session: S.auth && S.auth.session }, payload || {}));
+    } catch (err) {
+      if (err.code === 'AUTH') { signOut(true); }
+      throw err;
+    }
+  }
+
+  /* ───────── Login ───────── */
+  async function showLogin(msg) {
+    var status = { needsSetup: false };
+    try { status = await VI.api('adminStatus'); } catch (e) { /* show login anyway */ }
+    var setup = status.needsSetup;
+    app.innerHTML = '<div class="login-wrap"><form class="card login-card" id="loginForm">' +
+      '<a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Admin</small></span></a>' +
+      '<h1 style="font-size:1.5rem">' + (setup ? 'Create your admin account' : 'Sign in') + '</h1>' +
+      '<p class="muted small">' + (setup ? 'Enter the setup code shown in Apps Script after running setup().' : 'Staff only. Client data is confidential.') + '</p>' +
+      (msg ? '<div class="callout warn" style="margin-bottom:14px">' + esc(msg) + '</div>' : '') +
+      '<div class="stack">' +
+      (setup ? '<div class="field"><label for="sc">Setup code</label><input id="sc" name="setupCode" inputmode="numeric" autocomplete="one-time-code" required></div>' +
+        '<div class="field"><label for="nm">Your name</label><input id="nm" name="name" autocomplete="name" required></div>' : '') +
+      '<div class="field"><label for="un">Username</label><input id="un" name="username" autocomplete="username" autocapitalize="none" required></div>' +
+      '<div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="' + (setup ? 'new-password' : 'current-password') + '" required>' +
+      (setup ? '<span class="hint">At least 10 characters.</span>' : '') + '</div>' +
+      '<button class="btn primary block lg" type="submit">' + (setup ? 'Create account' : 'Sign in') + '</button></div>' +
+      (VI.DEMO && !setup ? '<div class="callout info small" style="margin-top:16px"><b>Preview login</b><br>Username <code>admin</code> · Password <code>ViaItalia-demo</code><br><button type="button" class="link-btn small" id="fillDemo">Fill in for me</button></div>' : '') +
+      '</form></div>';
+    var form = document.getElementById('loginForm');
+    var fill = document.getElementById('fillDemo');
+    if (fill) fill.onclick = function () { form.username.value = 'admin'; form.password.value = 'ViaItalia-demo'; };
+    form.onsubmit = async function (e) {
+      e.preventDefault();
+      var btn = form.querySelector('[type=submit]');
+      btn.disabled = true;
+      try {
+        var res = setup ? await VI.api('adminBootstrap', { setupCode: form.setupCode.value, name: form.name.value, username: form.username.value, password: form.password.value })
+          : await VI.api('adminLogin', { username: form.username.value, password: form.password.value });
+        S.auth = res;
+        sessionStorage.setItem(SKEY, JSON.stringify(res));
+        start();
+      } catch (err) {
+        VI.toast(err.message, 'error');
+        btn.disabled = false;
+      }
+    };
+    (form.querySelector('input') || {}).focus && form.querySelector('input').focus();
+  }
+
+  function signOut(expired) {
+    if (S.auth && !expired) VI.api('adminLogout', { session: S.auth.session }).catch(function () {});
+    S.auth = null;
+    S.list = null;
+    sessionStorage.removeItem(SKEY);
+    location.hash = '';
+    showLogin(expired ? 'Your session ended. Please sign in again.' : '');
+  }
+
+  /* ───────── Shell ───────── */
+  function shell() {
+    app.innerHTML = '<div class="admin-shell">' +
+      '<aside class="admin-side" id="side">' +
+      '<a class="brand" href="#clients"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Admin</small></span></a>' +
+      '<a class="side-link" data-nav="clients" href="#clients">👥 Clients <span class="count" id="navCount"></span></a>' +
+      '<a class="side-link" data-nav="settings" href="#settings">⚙️ Settings</a>' +
+      '<a class="side-link" href="index.html" target="_blank" rel="noopener">↗ View website</a>' +
+      '<div class="side-foot">Signed in as<b>' + esc(S.auth.name || S.auth.username) + '</b><button class="link-btn small" id="signOut" style="color:#cfe5d7">Sign out</button></div>' +
+      '</aside>' +
+      '<div class="admin-main"><div class="admin-top"><button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button><h1 id="pageTitle"></h1><span class="spacer"></span><span class="chip plain blue num" id="ratePill">Rate…</span></div>' +
+      '<div class="admin-content" id="view"></div></div></div>';
+    VI.demoBanner();
+    document.getElementById('signOut').onclick = function () { signOut(false); };
+    document.getElementById('menuBtn').onclick = function () { document.getElementById('side').classList.toggle('open'); };
+    document.getElementById('side').addEventListener('click', function (e) { if (e.target.closest('a')) document.getElementById('side').classList.remove('open'); });
+  }
+
+  function setTitle(t, nav) {
+    document.getElementById('pageTitle').textContent = t;
+    document.querySelectorAll('[data-nav]').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-nav') === nav); });
+    document.title = t + ' – Via Italia Admin';
+  }
+
+  async function start() {
+    shell();
+    try {
+      S.config = await VI.api('config');
+      VI.getRate(S.config).then(function (r) {
+        S.rate = r;
+        var pill = document.getElementById('ratePill');
+        if (pill) { pill.textContent = '1 EUR = ' + VI.fmtRate(r.effective) + ' EGP (' + (r.source === 'live' ? 'live' : 'official') + ' + ' + r.feePct + '%)'; pill.title = VI.rateLabel(r); }
+      });
+    } catch (e) { VI.toast(e.message, 'error'); }
+    route();
+  }
+
+  window.addEventListener('hashchange', function () { if (S.auth) route(); });
+
+  function route() {
+    var h = location.hash.replace(/^#/, '').split('/');
+    if (h[0] === 'client' && h[1]) return showClient(decodeURIComponent(h[1]), h[2] || 'overview');
+    if (h[0] === 'settings') return showSettings();
+    return showClients();
+  }
+
+  /* ───────── Clients list ───────── */
+  async function loadList(force) {
+    if (!S.list || force) {
+      var res = await call('adminList');
+      S.list = res.clients;
+      S.meta = res;
+    }
+    var n = S.list.filter(function (c) { return c.status !== 'Draft'; }).length;
+    var el = document.getElementById('navCount');
+    if (el) el.textContent = n;
+    return S.list;
+  }
+
+  async function showClients() {
+    setTitle('Clients', 'clients');
+    var view = document.getElementById('view');
+    view.innerHTML = '<div class="kpis">' + '<div class="card kpi skeleton" style="height:76px"></div>'.repeat(5) + '</div><div class="card skeleton" style="height:400px"></div>';
+    try { await loadList(true); } catch (e) { view.innerHTML = '<div class="card card-pad">' + esc(e.message) + '</div>'; return; }
+    var list = S.list;
+    var active = list.filter(function (c) { return c.status !== 'Draft' && c.status !== 'Withdrawn'; });
+    var outstanding = active.reduce(function (s, c) { return s + Math.max(0, c.totalEur - c.paidEur); }, 0);
+    var kpi = function (v, l, f) { return '<button class="card kpi" data-kpi=\'' + JSON.stringify(f) + '\'><div class="v num">' + v + '</div><div class="l">' + l + '</div></button>'; };
+    var F = S.filters;
+    view.innerHTML = '<div class="kpis">' +
+      kpi(list.filter(function (c) { return c.status !== 'Draft'; }).length, 'Applications', { status: '' }) +
+      kpi(list.filter(function (c) { return c.status === 'Pending Review'; }).length, 'Pending review', { status: 'Pending Review' }) +
+      kpi(list.filter(function (c) { return c.status === 'Documents Missing'; }).length, 'Documents missing', { status: 'Documents Missing' }) +
+      kpi(list.filter(function (c) { return c.paymentStatus === 'Paid in Full'; }).length, 'Paid in full', { pay: 'Paid in Full' }) +
+      kpi(VI.fmtEUR(Math.round(outstanding)), 'Outstanding balance', { pay: 'open' }) +
+      '</div><div class="card"><div class="filters">' +
+      '<div class="search"><label class="sr-only" for="fq">Search clients</label><input type="search" id="fq" placeholder="Search name, email, phone or VI-number" value="' + esc(F.q) + '"></div>' +
+      '<select id="fs" aria-label="Status"><option value="">All statuses</option>' + S.meta.statuses.map(function (s) { return '<option' + (F.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
+      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option></select>' +
+      '<select id="fv" aria-label="Service"><option value="">All services</option><option value="package"' + (F.svc === 'package' ? ' selected' : '') + '>Complete Package</option>' + S.config.services.map(function (s) { return '<option value="' + s.key + '"' + (F.svc === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
+      '<select id="fo" aria-label="Sort"><option value="updated">Recently updated</option><option value="created"' + (F.sort === 'created' ? ' selected' : '') + '>Newest first</option><option value="name"' + (F.sort === 'name' ? ' selected' : '') + '>Name A–Z</option><option value="balance"' + (F.sort === 'balance' ? ' selected' : '') + '>Highest balance</option></select>' +
+      '</div><div class="table-wrap"><table class="data cards"><thead><tr><th>Client</th><th>Service</th><th>Application</th><th>Payment</th><th>Documents</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>' +
+      '<div class="tiny muted" style="padding:10px 14px" id="countLine"></div></div>';
+    view.querySelectorAll('[data-kpi]').forEach(function (b) {
+      b.onclick = function () { var f = JSON.parse(b.getAttribute('data-kpi')); S.filters.status = f.status || ''; S.filters.pay = f.pay || ''; showClients(); };
+    });
+    var bind = function (id, key, ev) { document.getElementById(id).addEventListener(ev || 'change', function (e) { S.filters[key] = e.target.value; renderRows(); }); };
+    bind('fq', 'q', 'input'); bind('fs', 'status'); bind('fp', 'pay'); bind('fv', 'svc'); bind('fo', 'sort');
+    renderRows();
+  }
+
+  function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+
+  function renderRows() {
+    var F = S.filters;
+    var q = norm(F.q).trim();
+    var digits = q.replace(/\D/g, '');
+    var rows = S.list.filter(function (c) {
+      if (F.status && c.status !== F.status) return false;
+      if (!F.status && c.status === 'Draft' && !q) return false;
+      if (F.pay === 'open' ? !(c.totalEur - c.paidEur > 0.5 && c.status !== 'Draft') : (F.pay && c.paymentStatus !== F.pay)) return false;
+      if (F.svc === 'package' && c.package !== 'complete') return false;
+      if (F.svc && F.svc !== 'package' && (c.services.indexOf(F.svc) < 0 || c.package === 'complete')) return false;
+      if (q) {
+        var hay = norm([c.fullName, c.email, c.id, c.city].join(' '));
+        if (hay.indexOf(q) < 0 && !(digits.length >= 4 && String(c.whatsapp).indexOf(digits.replace(/^0/, '')) >= 0)) return false;
+      }
+      return true;
+    });
+    var sorters = {
+      updated: function (a, b) { return a.updated < b.updated ? 1 : -1; },
+      created: function (a, b) { return a.created < b.created ? 1 : -1; },
+      name: function (a, b) { return a.fullName.localeCompare(b.fullName); },
+      balance: function (a, b) { return (b.totalEur - b.paidEur) - (a.totalEur - a.paidEur); }
+    };
+    rows.sort(sorters[F.sort] || sorters.updated);
+    var tb = document.getElementById('rows');
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6"><div class="empty">No clients match these filters.</div></td></tr>'; }
+    else tb.innerHTML = rows.map(function (c) {
+      var bal = Math.max(0, c.totalEur - c.paidEur);
+      var docs = c.status === 'Draft' ? '<span class="muted small">Not submitted</span>' :
+        (c.docs.missing ? '<span class="chip amber plain">' + c.docs.missing + ' missing</span> ' : '') +
+        (c.docs.pending ? '<span class="chip blue plain">' + c.docs.pending + ' to review</span>' : '') +
+        (!c.docs.missing && !c.docs.pending ? '<span class="chip green plain">Complete</span>' : '');
+      return '<tr data-id="' + esc(c.id) + '" tabindex="0">' +
+        '<td class="who"><b>' + esc(c.fullName) + (c.duplicateOf ? ' <span class="chip plain amber" title="Same email or WhatsApp as ' + esc(c.duplicateOf) + '">Possible duplicate</span>' : '') + '</b><span>' + esc(c.id) + ' · ' + esc(c.email) + '</span></td>' +
+        '<td data-hide-sm>' + esc(svcNames(c.services)) + '</td>' +
+        '<td>' + chip(c.status, STATUS_COLOR[c.status]) + '</td>' +
+        '<td>' + chip(c.paymentStatus, PAY_COLOR[c.paymentStatus]) + (bal > 0.5 && c.paymentStatus !== 'Unpaid' ? '<div class="tiny muted num" style="margin-top:3px">' + VI.fmtEUR(bal) + ' left</div>' : '') + '</td>' +
+        '<td data-hide-sm>' + docs + '</td>' +
+        '<td data-hide-sm class="muted small nowrap">' + VI.fmtAgo(c.updated) + '</td></tr>';
+    }).join('');
+    document.getElementById('countLine').textContent = rows.length + ' of ' + S.list.length + ' clients' + (!F.status ? ' · unfinished drafts are hidden (filter by "Draft" to see them)' : '');
+    tb.querySelectorAll('tr[data-id]').forEach(function (tr) {
+      var open = function () { location.hash = 'client/' + encodeURIComponent(tr.getAttribute('data-id')); };
+      tr.onclick = open;
+      tr.onkeydown = function (e) { if (e.key === 'Enter') open(); };
+    });
+  }
+
+  /* ───────── Client profile ───────── */
+  async function showClient(id, tab) {
+    setTitle('Client ' + id, 'clients');
+    var view = document.getElementById('view');
+    if (!S.meta) { try { await loadList(); } catch (e) { /* shown below */ } }
+    if (!S.bundle || S.bundle.client.id !== id) {
+      view.innerHTML = '<div class="card skeleton" style="height:140px;margin-bottom:16px"></div><div class="card skeleton" style="height:360px"></div>';
+      try { S.bundle = await call('adminGet', { clientId: id }); }
+      catch (e) { view.innerHTML = '<div class="card card-pad">' + esc(e.message) + ' <a href="#clients">Back to clients</a></div>'; return; }
+    }
+    renderClient(tab);
+  }
+
+  function renderClient(tab) {
+    var b = S.bundle, c = b.client;
+    setTitle(c.fullName || c.id, 'clients');
+    var view = document.getElementById('view');
+    var activeDocs = b.docs.filter(function (d) { return d.status !== 'Replaced' && d.status !== 'Removed'; });
+    var toReview = activeDocs.filter(function (d) { return d.status === 'Pending'; }).length;
+    var bal = Math.max(0, c.totalEur - c.paidEur);
+    var wa = c.whatsapp ? VI.waLink(c.whatsapp, 'Hello ' + (c.fullName || '').split(' ')[0] + ', this is Via Italia about your application ' + c.id + '.') : '';
+    view.innerHTML = '<a href="#clients" class="small" style="display:inline-block;margin-bottom:12px">← All clients</a>' +
+      '<div class="card profile-head"><div>' +
+      '<h2>' + esc(c.fullName) + '</h2>' +
+      '<div class="meta"><span class="ref">' + esc(c.id) + '</span><span>' + esc(svcNames(c.services)) + '</span>' +
+      (c.dateOfBirth ? '<span>' + age(c.dateOfBirth) + ' yrs · ' + esc(c.gender) + '</span>' : '') + (c.city ? '<span>' + esc(c.city) + '</span>' : '') +
+      '<span>Applied ' + VI.fmtDate(c.submittedAt || c.created) + '</span></div>' +
+      '<div class="row" style="margin-top:12px">' + chip(c.status, STATUS_COLOR[c.status]) + chip(c.paymentStatus + (bal > 0.5 ? ' · ' + VI.fmtEUR(bal) + ' left' : ''), PAY_COLOR[c.paymentStatus]) +
+      (b.missing.length ? chip(b.missing.length + ' required document' + (b.missing.length > 1 ? 's' : '') + ' missing', 'amber') : '') +
+      (b.duplicates.length ? '<span class="chip amber plain">Possible duplicate of ' + b.duplicates.map(function (d) { return '<a href="#client/' + esc(d.id) + '">' + esc(d.id) + '</a>'; }).join(', ') + '</span>' : '') + '</div>' +
+      '</div><div class="side">' +
+      '<div class="field" style="min-width:220px"><label for="stSel">Application status</label><select id="stSel">' + S.meta.statuses.map(function (s) { return '<option' + (s === c.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
+      '<div class="row">' + (wa ? '<a class="btn wa sm" target="_blank" rel="noopener" href="' + esc(wa) + '">WhatsApp</a>' : '') +
+      '<a class="btn ghost sm" href="mailto:' + esc(c.email) + '">Email</a><button class="btn ghost sm" id="linkBtn">Upload link</button></div></div></div>' +
+      '<div class="tabs" role="tablist">' +
+      [['overview', 'Overview', ''], ['documents', 'Documents', toReview ? '<span class="c warn">' + toReview + '</span>' : (b.missing.length ? '<span class="c warn">!</span>' : '')], ['payments', 'Payments', '<span class="c">' + b.payments.length + '</span>'], ['notes', 'Notes', '<span class="c">' + b.notes.length + '</span>']]
+        .map(function (t) { return '<button role="tab" data-tab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + t[2] + '</button>'; }).join('') +
+      '</div><div id="tabBody"></div>';
+    view.querySelectorAll('[data-tab]').forEach(function (t) {
+      t.onclick = function () { history.replaceState(null, '', '#client/' + encodeURIComponent(c.id) + '/' + t.getAttribute('data-tab')); renderClient(t.getAttribute('data-tab')); };
+    });
+    document.getElementById('stSel').onchange = async function (e) {
+      try { S.bundle = await call('adminUpdate', { clientId: c.id, patch: { status: e.target.value } }); VI.toast('Status updated.', 'ok'); renderClient(tab); }
+      catch (err) { VI.toast(err.message, 'error'); e.target.value = c.status; }
+    };
+    document.getElementById('linkBtn').onclick = function () { uploadLinkModal(); };
+    var body = document.getElementById('tabBody');
+    ({ overview: tabOverview, documents: tabDocuments, payments: tabPayments, notes: tabNotes }[tab] || tabOverview)(body);
+  }
+
+  function kv(keys) {
+    var c = S.bundle.client;
+    return '<dl class="kv">' + keys.filter(function (k) { return !(k === 'militaryStatus' && c.gender !== 'Male'); }).map(function (k) {
+      var v = c[k];
+      if (k === 'whatsapp' && v) v = '+' + v;
+      if (k === 'dateOfBirth' && v) v = VI.fmtDate(v) + ' (' + age(v) + ' years)';
+      return '<dt>' + esc(FIELD_LABELS[k]) + '</dt><dd>' + (v ? esc(v) : '<span class="muted">—</span>') + '</dd>';
+    }).join('') + '</dl>';
+  }
+
+  function tabOverview(body) {
+    var c = S.bundle.client;
+    var q = VI.quote(c.services, S.config);
+    body.innerHTML = '<div class="two-col"><div class="stack">' +
+      '<div class="card"><div class="card-head"><h3>Personal &amp; contact</h3><span class="spacer"></span><button class="btn ghost sm" data-edit="personal">Edit</button></div>' + kv(GROUPS.personal) + '</div>' +
+      '<div class="card"><div class="card-head"><h3>Application</h3><span class="spacer"></span><button class="btn ghost sm" id="editSvc">Edit services</button></div><dl class="kv">' +
+      '<dt>Services</dt><dd>' + esc(S.config.services.filter(function (s) { return c.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (c.package ? ' ' + chip('Complete Package', 'green') : '') + '</dd>' +
+      '<dt>Total fee</dt><dd class="num"><b>' + VI.fmtEUR(c.totalEur) + '</b>' + (Math.abs(q.totalEur - c.totalEur) > 0.5 ? ' <span class="muted small">(list price ' + VI.fmtEUR(q.totalEur) + ')</span>' : '') + '</dd>' +
+      '<dt>Quoted to client</dt><dd class="num">' + (c.quoteRate ? '1 EUR = ' + VI.fmtRate(c.quoteRate) + ' EGP · ' + VI.fmtEGP(c.quoteEgp) : '<span class="muted">—</span>') + '</dd>' +
+      '<dt>Policy accepted</dt><dd>' + (c.policyAcceptedAt ? VI.fmtDate(c.policyAcceptedAt, true) : '<span class="chip amber plain">Not yet</span>') + '</dd>' +
+      '<dt>Created</dt><dd>' + VI.fmtDate(c.created, true) + ' · ' + esc(c.source || '') + '</dd>' +
+      '<dt>Last update</dt><dd>' + VI.fmtDate(c.updated, true) + '</dd></dl></div>' +
+      '</div><div class="stack"><div class="card"><div class="card-head"><h3>Academic background &amp; goals</h3><span class="spacer"></span><button class="btn ghost sm" data-edit="academic">Edit</button></div>' + kv(GROUPS.academic) + '</div>' +
+      '<div class="card"><div class="card-head"><h3>Latest notes</h3><span class="spacer"></span><a class="small" href="#client/' + esc(c.id) + '/notes">All notes</a></div>' +
+      (S.bundle.notes.slice(0, 3).map(noteHtml).join('') || '<div class="empty small">No notes yet.</div>') + '</div></div></div>';
+    body.querySelectorAll('[data-edit]').forEach(function (btn) { btn.onclick = function () { editFields(btn.getAttribute('data-edit')); }; });
+    bindNoteDelete(body);
+    document.getElementById('editSvc').onclick = editServices;
+  }
+
+  function editFields(group) {
+    var c = S.bundle.client;
+    var form = document.createElement('form');
+    form.className = 'grid-2';
+    form.innerHTML = GROUPS[group].map(function (k) {
+      var v = c[k] || '';
+      var input = k === 'reason' || k === 'targetUniversities' ? '<textarea name="' + k + '">' + esc(v) + '</textarea>' :
+        k === 'gender' ? '<select name="gender"><option value="">—</option><option' + (v === 'Male' ? ' selected' : '') + '>Male</option><option' + (v === 'Female' ? ' selected' : '') + '>Female</option></select>' :
+          '<input name="' + k + '" type="' + (k === 'dateOfBirth' ? 'date' : k === 'email' ? 'email' : 'text') + '" value="' + esc(k === 'whatsapp' && v ? '+' + v : v) + '">';
+      return '<div class="field' + (k === 'reason' || k === 'targetUniversities' || k === 'fullName' ? ' span-2' : '') + '"><label>' + esc(FIELD_LABELS[k]) + '</label>' + input + '</div>';
+    }).join('');
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-s>Save changes</button>';
+    var d = VI.modal({ title: 'Edit ' + (group === 'personal' ? 'personal & contact details' : 'academic background'), body: form, footer: foot, wide: true });
+    foot.querySelector('[data-x]').onclick = function () { d.close(); };
+    foot.querySelector('[data-s]').onclick = async function () {
+      var patch = {};
+      GROUPS[group].forEach(function (k) {
+        var el = form.elements[k];
+        if (!el) return;
+        var orig = k === 'whatsapp' && c[k] ? '+' + c[k] : (c[k] || '');
+        if (el.value !== orig) patch[k] = el.value;
+      });
+      if (!Object.keys(patch).length) { d.close(); return; }
+      try { S.bundle = await call('adminUpdate', { clientId: c.id, patch: patch }); S.list = null; VI.toast('Saved.', 'ok'); d.close(); renderClient('overview'); }
+      catch (err) { VI.toast(err.message, 'error'); }
+    };
+  }
+
+  function editServices() {
+    var c = S.bundle.client;
+    var form = document.createElement('div');
+    form.className = 'stack';
+    form.innerHTML = '<div class="svc-pick">' + S.config.services.map(function (s) {
+      return '<label class="svc-option"><input type="checkbox" value="' + s.key + '"' + (c.services.indexOf(s.key) >= 0 ? ' checked' : '') + '><span class="t">' + esc(s.name) + '</span><span class="p num">' + VI.fmtEUR(S.config.prices[s.key]) + '</span></label>';
+    }).join('') + '</div>' +
+      '<div class="field"><label for="tf">Total fee (EUR)</label><input id="tf" type="number" min="0" step="1" value="' + c.totalEur + '"><span class="hint" id="tfHint"></span></div>';
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-s>Save</button>';
+    var d = VI.modal({ title: 'Services & total fee', body: form, footer: foot });
+    var tf = form.querySelector('#tf');
+    function sel() { return Array.prototype.map.call(form.querySelectorAll('input[type=checkbox]:checked'), function (x) { return x.value; }); }
+    function hint() {
+      var q = VI.quote(sel(), S.config);
+      form.querySelector('#tfHint').innerHTML = 'List price for this selection: <b>' + VI.fmtEUR(q.totalEur) + '</b>' + (q.isPackage ? ' (Complete Package)' : '') + ' · <button type="button" class="link-btn small" id="useList">Use list price</button>. Set a different amount for a discount.';
+      form.querySelector('#useList').onclick = function () { tf.value = q.totalEur; };
+    }
+    form.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.onchange = hint; });
+    hint();
+    foot.querySelector('[data-x]').onclick = function () { d.close(); };
+    foot.querySelector('[data-s]').onclick = async function () {
+      if (!sel().length) return VI.toast('Choose at least one service.', 'error');
+      try { S.bundle = await call('adminUpdate', { clientId: c.id, patch: { services: sel(), totalEur: tf.value } }); S.list = null; VI.toast('Saved.', 'ok'); d.close(); renderClient('overview'); }
+      catch (err) { VI.toast(err.message, 'error'); }
+    };
+  }
+
+  async function uploadLinkModal(prefill) {
+    var c = S.bundle.client;
+    var body = document.createElement('div');
+    body.className = 'stack';
+    body.innerHTML = '<p>Creates a new personal link the client can use to add or replace documents. <b>Older links stop working.</b></p>' +
+      '<div class="field"><label for="msg">WhatsApp message</label><textarea id="msg" rows="5">' + esc(prefill || ('Hello ' + (c.fullName || '').split(' ')[0] + ', please upload your remaining documents for your Via Italia application ' + c.id + ' here:')) + '</textarea></div>' +
+      '<div id="linkOut"></div>';
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn ghost" data-x>Close</button><button class="btn primary" data-g>Create link</button>';
+    var d = VI.modal({ title: 'Send an upload link', body: body, footer: foot });
+    foot.querySelector('[data-x]').onclick = function () { d.close(); };
+    foot.querySelector('[data-g]').onclick = async function (e) {
+      e.target.disabled = true;
+      try {
+        var r = await call('adminNewLink', { clientId: c.id });
+        var base = location.href.replace(/admin\.html.*$/, '');
+        var link = base + 'apply.html?resume=' + encodeURIComponent(r.id) + '.' + encodeURIComponent(r.token);
+        var text = body.querySelector('#msg').value + '\n' + link;
+        body.querySelector('#linkOut').innerHTML = '<div class="field"><label>Link</label><input type="text" readonly value="' + esc(link) + '"></div>' +
+          '<div class="row" style="margin-top:12px">' + (c.whatsapp ? '<a class="btn wa" target="_blank" rel="noopener" href="' + esc(VI.waLink(c.whatsapp, text)) + '">Open WhatsApp with this message</a>' : '') +
+          '<button class="btn ghost" type="button" id="cp">Copy message</button></div>';
+        body.querySelector('#cp').onclick = function () { navigator.clipboard.writeText(text).then(function () { VI.toast('Copied.', 'ok'); }); };
+        e.target.textContent = 'Link created';
+        S.bundle = await call('adminGet', { clientId: c.id });
+      } catch (err) { VI.toast(err.message, 'error'); e.target.disabled = false; }
+    };
+  }
+
+  /* Documents */
+  function docIcon(mime) {
+    if (!mime) return '<div class="doc-ico none"></div>';
+    return mime === 'application/pdf' ? '<div class="doc-ico pdf">PDF</div>' : '<div class="doc-ico img">' + (mime === 'image/png' ? 'PNG' : 'JPG') + '</div>';
+  }
+
+  function tabDocuments(body) {
+    var b = S.bundle, c = b.client;
+    var types = S.config.docTypes;
+    var html = '<div class="card">';
+    var shown = 0;
+    types.forEach(function (t) {
+      var all = b.docs.filter(function (d) { return d.type === t.key; });
+      var active = all.filter(function (d) { return d.status !== 'Replaced' && d.status !== 'Removed'; });
+      var old = all.filter(function (d) { return d.status === 'Replaced'; });
+      var required = t.required || (t.maleRequired && c.gender === 'Male');
+      if (!active.length && !required && !old.length) return;
+      shown++;
+      if (!active.length) {
+        html += '<div class="doc-row">' + docIcon('') + '<div><div class="title">' + esc(t.name) + ' ' + (required ? chip('Missing', 'amber') : chip('Not uploaded', 'gray')) + '</div><div class="sub">' + esc(t.hint || '') + '</div>' + historyHtml(old) + '</div>' +
+          '<div class="acts">' + (c.whatsapp && required ? '<button class="btn soft sm" data-ask="' + t.key + '">Ask client</button>' : '') + '</div></div>';
+      }
+      active.forEach(function (d) {
+        html += '<div class="doc-row">' + docIcon(d.mime) + '<div><div class="title">' + esc(t.name) + ' ' + chip(d.status, DOC_COLOR[d.status]) + (required ? '' : ' <span class="tiny muted">optional</span>') + '</div>' +
+          '<div class="sub">' + esc(d.fileName) + ' · ' + VI.fmtSize(d.size) + ' · uploaded ' + VI.fmtDate(d.uploaded, true) + (d.uploadedBy === 'client' ? ' by client' : '') +
+          (d.reviewedAt ? ' · reviewed ' + VI.fmtDate(d.reviewedAt) + (d.reviewedBy ? ' by ' + esc(d.reviewedBy) : '') : '') + '</div>' +
+          '<label class="sr-only" for="n_' + d.id + '">Note for ' + esc(t.name) + '</label><textarea id="n_' + d.id + '" data-note="' + d.id + '" rows="1" placeholder="Quick note about this document…">' + esc(d.note) + '</textarea>' +
+          historyHtml(old) + '</div>' +
+          '<div class="acts"><button class="btn ghost sm" data-view="' + esc(d.fileId) + '" data-name="' + esc(d.fileName) + '">Preview</button>' +
+          '<button class="btn ghost sm" data-dl="' + esc(d.fileId) + '" data-name="' + esc(d.fileName) + '">Download</button>' +
+          (d.status !== 'Approved' ? '<button class="btn soft sm" data-approve="' + d.id + '">Approve</button>' : '<button class="btn ghost sm" data-pending="' + d.id + '">Undo approval</button>') +
+          (d.status !== 'Re-upload requested' ? '<button class="btn danger sm" data-reup="' + d.id + '" data-tname="' + esc(t.name) + '">Request re-upload</button>' : '') + '</div></div>';
+      });
+    });
+    html += (shown ? '' : '<div class="empty">No documents yet.</div>') + '</div>';
+    body.innerHTML = '<div class="row" style="margin-bottom:12px"><span class="muted small">' + b.docs.filter(function (d) { return d.status !== 'Replaced' && d.status !== 'Removed'; }).length + ' files · notes save automatically</span><span class="spacer"></span>' +
+      (b.missing.length ? '<button class="btn soft sm" id="askMissing">Send upload link for missing documents</button>' : '') + '</div>' + html;
+    var ask = document.getElementById('askMissing');
+    if (ask) ask.onclick = function () { askFor(b.missing); };
+    body.querySelectorAll('[data-ask]').forEach(function (x) { x.onclick = function () { askFor([x.getAttribute('data-ask')]); }; });
+    body.querySelectorAll('[data-view]').forEach(function (x) { x.onclick = function () { previewFile(x.getAttribute('data-view'), x.getAttribute('data-name')); }; });
+    body.querySelectorAll('[data-dl]').forEach(function (x) { x.onclick = function () { downloadFile(x.getAttribute('data-dl'), x.getAttribute('data-name'), x); }; });
+    body.querySelectorAll('[data-approve]').forEach(function (x) { x.onclick = function () { docUpdate(x.getAttribute('data-approve'), { status: 'Approved' }, 'Approved.'); }; });
+    body.querySelectorAll('[data-pending]').forEach(function (x) { x.onclick = function () { docUpdate(x.getAttribute('data-pending'), { status: 'Pending' }, 'Back to pending.'); }; });
+    body.querySelectorAll('[data-reup]').forEach(function (x) { x.onclick = function () { reupload(x.getAttribute('data-reup'), x.getAttribute('data-tname')); }; });
+    body.querySelectorAll('[data-note]').forEach(function (ta) {
+      var orig = ta.value;
+      ta.addEventListener('blur', async function () {
+        if (ta.value === orig) return;
+        try { S.bundle = await call('adminDoc', { docId: ta.getAttribute('data-note'), note: ta.value }); orig = ta.value; VI.toast('Note saved.', 'ok'); }
+        catch (err) { VI.toast(err.message, 'error'); }
+      });
+    });
+  }
+
+  function historyHtml(old) {
+    if (!old.length) return '';
+    return '<details class="history"><summary>' + old.length + ' earlier version' + (old.length > 1 ? 's' : '') + '</summary>' + old.map(function (d) {
+      return '<div>' + esc(d.fileName) + ' · ' + VI.fmtDate(d.uploaded) + ' · <button class="link-btn tiny" data-view="' + esc(d.fileId) + '" data-name="' + esc(d.fileName) + '">preview</button></div>';
+    }).join('') + '</details>';
+  }
+
+  function askFor(keys) {
+    var c = S.bundle.client;
+    var names = S.config.docTypes.filter(function (t) { return keys.indexOf(t.key) >= 0; }).map(function (t) { return '• ' + t.name; }).join('\n');
+    uploadLinkModal('Hello ' + (c.fullName || '').split(' ')[0] + ', to continue your Via Italia application ' + c.id + ' we still need:\n' + names + '\n\nPlease upload them here:');
+  }
+
+  async function docUpdate(docId, patch, msg) {
+    try { S.bundle = await call('adminDoc', Object.assign({ docId: docId }, patch)); S.list = null; VI.toast(msg, 'ok'); renderClient('documents'); }
+    catch (err) { VI.toast(err.message, 'error'); }
+  }
+
+  function reupload(docId, tname) {
+    var body = document.createElement('div');
+    body.innerHTML = '<div class="field"><label for="why">What should the client fix?</label><textarea id="why" rows="3" placeholder="For example: the page is cut off, please scan all pages in one PDF."></textarea><span class="hint">The client sees this note when they open their upload link.</span></div>';
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn danger" data-s>Request re-upload</button>';
+    var d = VI.modal({ title: 'Request a new ' + tname, body: body, footer: foot });
+    body.querySelector('#why').focus();
+    foot.querySelector('[data-x]').onclick = function () { d.close(); };
+    foot.querySelector('[data-s]').onclick = async function () {
+      var why = body.querySelector('#why').value.trim();
+      if (!why) return VI.toast('Write a short note for the client.', 'error');
+      try {
+        S.bundle = await call('adminDoc', { docId: docId, status: 'Re-upload requested', note: why });
+        S.list = null;
+        d.close();
+        renderClient('documents');
+        var c = S.bundle.client;
+        uploadLinkModal('Hello ' + (c.fullName || '').split(' ')[0] + ', please upload a new ' + tname + ' for your Via Italia application ' + c.id + '.\nReason: ' + why + '\n\nUpload it here:');
+      } catch (err) { VI.toast(err.message, 'error'); }
+    };
+  }
+
+  async function fetchFile(fileId) {
+    var f = await call('adminFile', { fileId: fileId });
+    var bin = atob(f.data);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return { blob: new Blob([arr], { type: f.mime }), name: f.name, mime: f.mime, driveUrl: f.driveUrl };
+  }
+
+  async function previewFile(fileId, name) {
+    var body = document.createElement('div');
+    body.innerHTML = '<div class="skeleton" style="height:60vh"></div>';
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    var d = VI.modal({ title: name, body: body, footer: foot, wide: true, onClose: function () { if (url) URL.revokeObjectURL(url); } });
+    var url = null;
+    try {
+      var f = await fetchFile(fileId);
+      url = URL.createObjectURL(f.blob);
+      body.innerHTML = f.mime === 'application/pdf' ? '<iframe class="preview-frame" title="' + esc(name) + '" src="' + url + '"></iframe>' : '<img class="preview-img" alt="' + esc(name) + '" src="' + url + '">';
+      foot.innerHTML = (VI.DEMO ? '' : '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(f.driveUrl) + '">Open in Google Drive</a>') + '<a class="btn primary" download="' + esc(name) + '" href="' + url + '">Download</a>';
+    } catch (err) {
+      body.innerHTML = '<div class="callout warn">' + esc(err.message) + '</div>';
+    }
+  }
+
+  async function downloadFile(fileId, name, btn) {
+    btn.disabled = true;
+    try {
+      var f = await fetchFile(fileId);
+      var url = URL.createObjectURL(f.blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (err) { VI.toast(err.message, 'error'); }
+    btn.disabled = false;
+  }
+
+  /* Payments */
+  function tabPayments(body) {
+    var b = S.bundle, c = b.client;
+    var bal = c.totalEur - c.paidEur;
+    var pct = c.totalEur ? Math.min(100, c.paidEur / c.totalEur * 100) : 0;
+    body.innerHTML = '<div class="ledger-tiles">' +
+      '<div class="card"><div class="s">Total fee</div><div class="v num">' + VI.fmtEUR(c.totalEur) + '</div><div class="s">' + esc(svcNames(c.services)) + ' · <button class="link-btn tiny" id="editFee">change</button></div></div>' +
+      '<div class="card"><div class="s">Paid so far (EUR value)</div><div class="v num" style="color:var(--green)">' + VI.fmtEUR(c.paidEur) + '</div><div class="s">' + b.payments.length + ' payment' + (b.payments.length === 1 ? '' : 's') + '</div></div>' +
+      '<div class="card"><div class="s">Remaining balance</div><div class="v num" style="color:' + (bal > 0.5 ? 'var(--red)' : 'var(--green)') + '">' + VI.fmtEUR(Math.max(0, bal)) + '</div><div class="s">' +
+      (bal > 0.5 && S.rate ? '≈ ' + VI.fmtEGP(bal * S.rate.effective) + ' at today\'s rate' : bal < -0.5 ? 'Overpaid by ' + VI.fmtEUR(-bal) : 'Settled') + '</div></div></div>' +
+      '<div class="bar" aria-label="Paid ' + Math.round(pct) + '%"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="card"><div class="card-head"><h3>Payments &amp; installments</h3><span class="spacer"></span><button class="btn primary sm" id="addPay">+ Add payment</button></div>' +
+      (b.payments.length ? '<div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Amount</th><th>Rate &amp; fees</th><th>EUR credited</th><th>Method</th><th>Receipt</th><th>Note</th><th></th></tr></thead><tbody>' +
+        b.payments.map(function (p) {
+          return '<tr style="cursor:default"><td class="nowrap">' + VI.fmtDate(p.date) + '</td>' +
+            '<td class="num nowrap"><b>' + (p.currency === 'EUR' ? VI.fmtEUR(p.amount) : VI.fmtEGP(p.amount)) + '</b></td>' +
+            '<td class="num small nowrap">' + (p.currency === 'EGP' ? '1 EUR = ' + VI.fmtRate(p.rate) + ' EGP<br><span class="muted">+ ' + p.feePct + '% fees → ' + VI.fmtRate(p.rate * (1 + p.feePct / 100)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+            '<td class="num nowrap">' + VI.fmtEUR(p.eurAmount, 2) + '</td>' +
+            '<td>' + esc(p.method) + '</td>' +
+            '<td>' + (p.receiptFileId ? '<button class="link-btn small" data-view="' + esc(p.receiptFileId) + '" data-name="' + esc(p.receiptName) + '">View</button>' : '<button class="link-btn small" data-rc="' + p.id + '">Upload</button>') + '</td>' +
+            '<td class="small" style="max-width:220px">' + esc(p.note) + '</td>' +
+            '<td class="nowrap"><button class="icon-btn" title="Edit" aria-label="Edit payment" data-ep="' + p.id + '">✎</button><button class="icon-btn" title="Delete" aria-label="Delete payment" data-dp="' + p.id + '">🗑</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="empty">No payments recorded yet.</div>') +
+      '</div><p class="tiny muted" style="margin-top:10px">EGP payments are credited in EUR as: amount ÷ (rate × (1 + fees %)). The rate and fees you enter are stored with each payment.</p>';
+    document.getElementById('addPay').onclick = function () { paymentModal(null); };
+    document.getElementById('editFee').onclick = editServices;
+    body.querySelectorAll('[data-ep]').forEach(function (x) { x.onclick = function () { paymentModal(b.payments.filter(function (p) { return p.id === x.getAttribute('data-ep'); })[0]); }; });
+    body.querySelectorAll('[data-dp]').forEach(function (x) {
+      x.onclick = async function () {
+        if (!confirm('Delete this payment and its receipt? This cannot be undone.')) return;
+        try { S.bundle = await call('adminDeletePayment', { paymentId: x.getAttribute('data-dp') }); S.list = null; VI.toast('Payment deleted.', 'ok'); renderClient('payments'); }
+        catch (err) { VI.toast(err.message, 'error'); }
+      };
+    });
+    body.querySelectorAll('[data-view]').forEach(function (x) { x.onclick = function () { previewFile(x.getAttribute('data-view'), x.getAttribute('data-name')); }; });
+    body.querySelectorAll('[data-rc]').forEach(function (x) { x.onclick = function () { receiptPicker(x.getAttribute('data-rc')); }; });
+  }
+
+  function receiptPicker(paymentId) {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.pdf,.jpg,.jpeg,.png';
+    inp.onchange = function () { if (inp.files[0]) uploadReceipt(paymentId, inp.files[0]); };
+    inp.click();
+  }
+
+  async function uploadReceipt(paymentId, file, onProgress) {
+    try {
+      var bundle = await VI.uploadFile('adminReceipt', file, { paymentId: paymentId, session: S.auth.session }, S.config.limits, onProgress);
+      S.bundle = bundle;
+      VI.toast('Receipt uploaded.', 'ok');
+      renderClient('payments');
+    } catch (err) {
+      if (err.code === 'AUTH') signOut(true); else VI.toast(err.message, 'error');
+    }
+  }
+
+  function paymentModal(p) {
+    var c = S.bundle.client;
+    var r = S.rate || { base: S.config.fallbackRate, feePct: S.config.feePct };
+    p = p || { date: VI.today(), currency: 'EUR', amount: '', rate: Number(r.base.toFixed(2)), feePct: r.feePct, method: 'Bank Transfer', note: '' };
+    var form = document.createElement('form');
+    form.className = 'grid-2';
+    form.innerHTML =
+      '<div class="field"><label for="pd" class="req">Payment date</label><input id="pd" name="date" type="date" value="' + esc(p.date) + '" max="' + VI.today() + '" required></div>' +
+      '<div class="field"><label class="req">Currency paid</label><div class="seg"><label><input type="radio" name="currency" value="EUR"' + (p.currency === 'EUR' ? ' checked' : '') + '><span>EUR €</span></label><label><input type="radio" name="currency" value="EGP"' + (p.currency === 'EGP' ? ' checked' : '') + '><span>EGP</span></label></div></div>' +
+      '<div class="field"><label for="pa" class="req">Amount</label><div class="input-prefix"><span id="cur">' + p.currency + '</span><input id="pa" name="amount" type="number" min="0" step="0.01" value="' + esc(p.amount) + '" required></div></div>' +
+      '<div class="field"><label for="pm" class="req">Method</label><select id="pm" name="method">' + S.meta.methods.map(function (m) { return '<option' + (m === p.method ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field egp-only"><label for="pr" class="req">EUR → EGP rate on payment day</label><input id="pr" name="rate" type="number" min="0" step="0.0001" value="' + esc(p.rate || '') + '"><span class="hint">Today: ' + VI.fmtRate(r.base) + ' (' + (S.rate ? S.rate.source : 'official') + ')</span></div>' +
+      '<div class="field egp-only"><label for="pf">Conversion fees (%)</label><input id="pf" name="feePct" type="number" min="0" max="50" step="0.1" value="' + esc(p.feePct) + '"></div>' +
+      '<div class="span-all callout ok num" id="credit"></div>' +
+      '<div class="field span-all"><label for="pn">Note</label><input id="pn" name="note" type="text" maxlength="500" value="' + esc(p.note) + '" placeholder="For example: Installment 1"></div>' +
+      (p.id ? '' : '<div class="field span-all"><label for="prc">Receipt (optional)</label><input id="prc" type="file" accept=".pdf,.jpg,.jpeg,.png"><span class="hint">PDF, JPG or PNG. You can also add it later.</span></div>');
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-s>' + (p.id ? 'Save changes' : 'Add payment') + '</button>';
+    var d = VI.modal({ title: (p.id ? 'Edit payment' : 'Add payment') + ' – ' + c.fullName, body: form, footer: foot, wide: false });
+    function upd() {
+      var cur = form.querySelector('input[name=currency]:checked').value;
+      form.querySelector('#cur').textContent = cur;
+      form.querySelectorAll('.egp-only').forEach(function (el) { el.classList.toggle('hidden', cur !== 'EGP'); });
+      var amt = Number(form.amount.value) || 0;
+      var eur = cur === 'EUR' ? amt : amt / ((Number(form.rate.value) || 1) * (1 + (Number(form.feePct.value) || 0) / 100));
+      var left = c.totalEur - c.paidEur + (p.id ? p.eurAmount : 0) - eur;
+      form.querySelector('#credit').innerHTML = 'Credited: <b>' + VI.fmtEUR(eur, 2) + '</b> · Balance after this payment: <b>' + VI.fmtEUR(Math.max(0, left), 2) + '</b>' + (left < -0.5 ? ' (overpaid by ' + VI.fmtEUR(-left, 2) + ')' : '');
+    }
+    form.addEventListener('input', upd);
+    form.addEventListener('change', upd);
+    upd();
+    form.onsubmit = function (e) { e.preventDefault(); };
+    foot.querySelector('[data-x]').onclick = function () { d.close(); };
+    foot.querySelector('[data-s]').onclick = async function (e) {
+      var btn = e.target;
+      btn.disabled = true;
+      var cur = form.querySelector('input[name=currency]:checked').value;
+      var payload = { id: p.id, date: form.date.value, currency: cur, amount: form.amount.value, rate: cur === 'EGP' ? form.rate.value : '', feePct: cur === 'EGP' ? form.feePct.value : 0, method: form.method.value, note: form.note.value };
+      try {
+        var res = await call('adminPayment', { clientId: c.id, payment: payload });
+        S.bundle = res;
+        S.list = null;
+        var file = form.querySelector('#prc') && form.querySelector('#prc').files[0];
+        d.close();
+        VI.toast('Payment saved.', 'ok');
+        renderClient('payments');
+        if (file) await uploadReceipt(res.savedPaymentId, file);
+      } catch (err) { VI.toast(err.message, 'error'); btn.disabled = false; }
+    };
+  }
+
+  /* Notes */
+  function noteHtml(n) {
+    return '<div class="note-item"><div class="by"><b>' + esc(n.author) + '</b><span>' + VI.fmtDate(n.created, true) + '</span><span class="spacer"></span><button class="icon-btn" data-dn="' + n.id + '" aria-label="Delete note" title="Delete">✕</button></div><p>' + esc(n.text) + '</p></div>';
+  }
+  function tabNotes(body) {
+    var b = S.bundle;
+    body.innerHTML = '<div class="card" style="max-width:860px"><div class="card-pad"><label for="nt">Internal note (only staff can see notes)</label><textarea id="nt" rows="3" style="margin-top:6px" placeholder="Calls, promises, deadlines, anything the team should know…"></textarea><div class="row-end" style="margin-top:10px"><button class="btn primary" id="addNote">Add note</button></div></div>' +
+      (b.notes.map(noteHtml).join('') || '<div class="empty">No notes yet.</div>') + '</div>';
+    document.getElementById('addNote').onclick = async function () {
+      var t = document.getElementById('nt').value.trim();
+      if (!t) return;
+      try { S.bundle = await call('adminNote', { clientId: b.client.id, text: t }); renderClient('notes'); }
+      catch (err) { VI.toast(err.message, 'error'); }
+    };
+    bindNoteDelete(body);
+  }
+  function bindNoteDelete(body) {
+    body.querySelectorAll('[data-dn]').forEach(function (x) {
+      x.onclick = async function () {
+        if (!confirm('Delete this note?')) return;
+        try { S.bundle = await call('adminDeleteNote', { noteId: x.getAttribute('data-dn') }); renderClient('notes'); }
+        catch (err) { VI.toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  /* ───────── Settings ───────── */
+  async function showSettings() {
+    setTitle('Settings', 'settings');
+    var view = document.getElementById('view');
+    var cfg = S.config = await VI.api('config');
+    var live = null;
+    try {
+      var j = await (await fetch((window.VI_CONFIG || {}).RATE_API, { credentials: 'omit' })).json();
+      live = j && j.rates && j.rates.EGP;
+    } catch (e) { live = null; }
+    view.innerHTML = '<div class="settings-grid">' +
+      '<form class="card" id="rateForm"><div class="card-head"><h3>Exchange rate (EUR → EGP)</h3></div><div class="card-pad stack">' +
+      '<div class="field"><label>Rate shown on the website</label><div class="seg"><label><input type="radio" name="rateMode" value="live"' + (cfg.rateMode !== 'manual' ? ' checked' : '') + '><span>Live rate (falls back to official)</span></label><label><input type="radio" name="rateMode" value="manual"' + (cfg.rateMode === 'manual' ? ' checked' : '') + '><span>Always use official rate</span></label></div></div>' +
+      '<div class="grid-2"><div class="field"><label for="fr">Official / fallback rate</label><div class="input-prefix"><span>1 EUR =</span><input id="fr" name="fallbackRate" type="number" step="0.01" min="1" value="' + cfg.fallbackRate + '"></div><span class="hint">Last changed ' + VI.fmtDate(cfg.rateUpdatedAt, true) + (live ? ' · live market rate now: <b>' + VI.fmtRate(live) + '</b> <button type="button" class="link-btn tiny" id="useLive">use it</button>' : ' · live rate unavailable right now') + '</span></div>' +
+      '<div class="field"><label for="ff">Conversion fees (%)</label><input id="ff" name="feePct" type="number" step="0.1" min="0" max="50" value="' + cfg.feePct + '"><span class="hint">Added on top of the rate for EGP prices.</span></div></div>' +
+      '<div class="row-end"><button class="btn primary">Save rate settings</button></div></div></form>' +
+      '<form class="card" id="priceForm"><div class="card-head"><h3>Prices (EUR)</h3></div><div class="card-pad stack"><div class="grid-2">' +
+      S.config.services.map(function (s) { return '<div class="field"><label for="p_' + s.key + '">' + esc(s.name) + '</label><input id="p_' + s.key + '" name="price' + s.key.charAt(0).toUpperCase() + s.key.slice(1) + '" type="number" min="1" value="' + cfg.prices[s.key] + '"></div>'; }).join('') +
+      '<div class="field"><label for="p_pkg">Complete Package</label><input id="p_pkg" name="pricePackage" type="number" min="1" value="' + cfg.prices.package + '"></div></div>' +
+      '<p class="tiny muted">Price changes apply to new applications. Existing clients keep their agreed total fee.</p><div class="row-end"><button class="btn primary">Save prices</button></div></div></form>' +
+      '<form class="card" id="policyForm"><div class="card-head"><h3>Payment &amp; Refund Policy</h3></div><div class="card-pad stack">' +
+      (/^DRAFT/.test(cfg.policyText) ? '<div class="callout warn">This is placeholder text. Replace it with your own policy (and have it checked) before going live.</div>' : '') +
+      '<textarea name="policyText" rows="14">' + esc(cfg.policyText) + '</textarea><div class="field"><label for="wn">Via Italia WhatsApp number (shown to clients after they apply)</label><input id="wn" name="whatsappNumber" type="tel" value="' + esc(cfg.whatsappNumber ? '+' + cfg.whatsappNumber : '') + '" placeholder="+20 …"></div>' +
+      '<div class="row-end"><button class="btn primary">Save policy &amp; contact</button></div></div></form>' +
+      '<div class="two-col"><form class="card" id="pwForm"><div class="card-head"><h3>Change my password</h3></div><div class="card-pad stack">' +
+      '<div class="field"><label for="cp">Current password</label><input id="cp" name="current" type="password" autocomplete="current-password" required></div>' +
+      '<div class="field"><label for="np">New password</label><input id="np" name="next" type="password" autocomplete="new-password" minlength="10" required><span class="hint">At least 10 characters.</span></div>' +
+      '<div class="row-end"><button class="btn primary">Change password</button></div></div></form>' +
+      '<form class="card" id="userForm"><div class="card-head"><h3>Add a staff account</h3></div><div class="card-pad stack">' +
+      '<div class="field"><label for="un2">Name</label><input id="un2" name="name" required></div>' +
+      '<div class="field"><label for="uu2">Username</label><input id="uu2" name="username" autocapitalize="none" required></div>' +
+      '<div class="field"><label for="up2">Temporary password</label><input id="up2" name="password" type="password" autocomplete="new-password" minlength="10" required></div>' +
+      '<div class="row-end"><button class="btn primary">Add account</button></div></div></form></div></div>';
+    var useLive = document.getElementById('useLive');
+    if (useLive) useLive.onclick = function () { document.getElementById('fr').value = Number(live).toFixed(2); };
+    function saver(id, build, msg) {
+      document.getElementById(id).onsubmit = async function (e) {
+        e.preventDefault();
+        var f = e.target, btn = f.querySelector('button.primary');
+        btn.disabled = true;
+        try {
+          var out = await build(f);
+          if (out !== false) VI.toast(msg, 'ok');
+          if (id === 'pwForm' || id === 'userForm') f.reset();
+        } catch (err) { VI.toast(err.message, 'error'); }
+        btn.disabled = false;
+      };
+    }
+    saver('rateForm', async function (f) {
+      S.config = await call('adminSettings', { patch: { rateMode: f.querySelector('input[name=rateMode]:checked').value, fallbackRate: f.fallbackRate.value, feePct: f.feePct.value } });
+      try { sessionStorage.removeItem('vi-rate'); } catch (e) { /* ignore */ }
+    }, 'Rate settings saved. The website uses them from now on.');
+    saver('priceForm', async function (f) {
+      var patch = {};
+      Array.prototype.forEach.call(f.querySelectorAll('input'), function (i) { patch[i.name] = i.value; });
+      S.config = await call('adminSettings', { patch: patch });
+    }, 'Prices saved.');
+    saver('policyForm', async function (f) {
+      S.config = await call('adminSettings', { patch: { policyText: f.policyText.value, whatsappNumber: f.whatsappNumber.value } });
+    }, 'Policy saved.');
+    saver('pwForm', async function (f) { await call('adminPassword', { current: f.current.value, next: f.next.value }); }, 'Password changed.');
+    saver('userForm', async function (f) { await call('adminAddUser', { name: f.name.value, username: f.username.value, password: f.password.value }); }, 'Staff account added.');
+  }
+
+  /* ───────── Boot ───────── */
+  if (S.auth) start(); else showLogin();
+})();

@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Via Italia – Application</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="tricolor"></div>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Study &amp; visa consulting</small></span></a>
+    <nav class="site-nav">
+      <a href="index.html#services">Services &amp; prices</a>
+      <a href="#" data-policy>Payment policy</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="apply-layout">
+    <div>
+      <nav class="stepper" id="stepper" aria-label="Application steps"></nav>
+      <form class="card step-card" id="stepCard" novalidate></form>
+    </div>
+    <aside class="apply-aside">
+      <div class="card summary" id="summary"><div class="card-pad"><div class="skeleton" style="height:160px"></div></div></div>
+    </aside>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  'use strict';
+  var esc = VI.esc;
+  VI.demoBanner();
+
+  var STEPS = [
+    { key: 'services', title: 'Services' },
+    { key: 'personal', title: 'Personal details' },
+    { key: 'contact', title: 'Contact' },
+    { key: 'academic', title: 'Academic background' },
+    { key: 'documents', title: 'Documents' },
+    { key: 'review', title: 'Review & submit' }
+  ];
+  var OPTIONS = {
+    qualification: ['High school (Thanaweya Amma / IGCSE / American)', "Bachelor's degree", "Master's degree", 'Other'],
+    militaryStatus: ['Completed', 'Exempted', 'Postponed', 'Not determined yet'],
+    languageCert: ['IELTS', 'TOEFL iBT', 'Duolingo', 'Cambridge', 'MOI letter', 'None yet'],
+    targetLevel: ["Bachelor's", "Master's", 'PhD', 'Foundation year'],
+    intake: ['February 2027', 'September 2027', 'February 2028', 'September 2028', 'Not sure yet']
+  };
+  var FIELDS = {
+    personal: [
+      { k: 'fullName', label: 'Full name (as in passport)', req: true, span: 2, auto: 'name' },
+      { k: 'dateOfBirth', label: 'Date of birth', req: true, type: 'date' },
+      { k: 'gender', label: 'Gender', req: true, type: 'seg', options: ['Male', 'Female'] },
+      { k: 'nationality', label: 'Nationality', def: 'Egyptian' },
+      { k: 'city', label: 'City of residence', auto: 'address-level2' }
+    ],
+    contact: [
+      { k: 'email', label: 'Email address', req: true, type: 'email', auto: 'email', span: 2 },
+      { k: 'whatsapp', label: 'WhatsApp number', req: true, type: 'tel', auto: 'tel', hint: 'Egyptian numbers like 010 1234 5678 are fine. Other countries: include the country code.' },
+      { k: 'phone', label: 'Other phone (optional)', type: 'tel', hint: 'Only if different from WhatsApp.' }
+    ],
+    academic: [
+      { k: 'qualification', label: 'Latest academic qualification', req: true, type: 'select', options: OPTIONS.qualification },
+      { k: 'graduationYear', label: 'Graduation year (or expected)', type: 'number', min: 1990, max: 2035 },
+      { k: 'institution', label: 'School / university', span: 2 },
+      { k: 'major', label: 'Major / specialisation' },
+      { k: 'gpa', label: 'GPA or grade', hint: 'For example 3.4 / 4.0, or Very Good (80%).' },
+      { k: 'militaryStatus', label: 'Military status', type: 'select', options: OPTIONS.militaryStatus, maleOnly: true },
+      { k: 'languageCert', label: 'English certificate', type: 'select', options: OPTIONS.languageCert },
+      { k: 'languageScore', label: 'Score', hint: 'Leave empty if you do not have one yet.' },
+      { k: 'targetLevel', label: 'Level you want to study', req: true, type: 'select', options: OPTIONS.targetLevel },
+      { k: 'intake', label: 'Preferred intake', type: 'select', options: OPTIONS.intake },
+      { k: 'targetProgram', label: 'Programme you want to study', span: 2, hint: 'For example: MSc Computer Science, Architecture, Medicine…' },
+      { k: 'targetUniversities', label: 'Target universities (if any)', span: 2, hint: 'For example: Politecnico di Milano, University of Padua. Leave empty if you want our advice.' },
+      { k: 'reason', label: 'Briefly, why do you want to study in Italy?', type: 'textarea', span: 2 }
+    ]
+  };
+
+  var LS_AUTH = 'vi-application', LS_DRAFT = 'vi-application-draft';
+  function readLS(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+
+  var config, rate;
+  var state = { step: 0, maxStep: 0, services: [], fields: {}, auth: readLS(LS_AUTH), docs: [], policy: false, status: 'Draft', submitted: null, busy: false };
+  var uploading = {};
+
+  try { config = await VI.config(); }
+  catch (e) { document.getElementById('stepCard').innerHTML = '<p>We could not load the form. Please refresh the page.</p>'; return; }
+  document.querySelectorAll('[data-policy]').forEach(function (b) { b.addEventListener('click', function (e) { e.preventDefault(); VI.showPolicy(config); }); });
+  VI.getRate(config).then(function (r) { rate = r; renderSummary(); if (STEPS[state.step].key === 'services' || STEPS[state.step].key === 'review') render(); });
+
+  /* ── Initial state: resume link, saved draft, or ?services= ── */
+  var params = new URLSearchParams(location.search);
+  var resume = params.get('resume');
+  if (resume && resume.indexOf('.') > 0) {
+    state.auth = { id: resume.split('.')[0], token: resume.split('.').slice(1).join('.') };
+    writeLS(LS_AUTH, state.auth);
+    history.replaceState(null, '', 'apply.html');
+  }
+  var draft = readLS(LS_DRAFT) || {};
+  state.fields = draft.fields || {};
+  state.services = draft.services || [];
+  if (params.get('services')) {
+    var keys = config.services.map(function (s) { return s.key; });
+    state.services = params.get('services').split(',').filter(function (k) { return keys.indexOf(k) >= 0; });
+    state.maxStep = Math.max(state.maxStep, 1);
+    state.step = state.services.length ? 1 : 0;
+  } else if (draft.step) { state.step = state.maxStep = Math.min(draft.step, 3); }
+  if (state.step > 0 && !state.services.length) state.step = 0;
+
+  if (state.auth) {
+    try {
+      var r = await VI.api('resume', state.auth);
+      state.fields = Object.assign({}, r.fields);
+      state.services = r.services.length ? r.services : state.services;
+      state.docs = r.docs;
+      state.status = r.status;
+      state.policy = false;
+      if (r.status !== 'Draft') {
+        state.step = state.maxStep = 4;
+        VI.toast('Welcome back, ' + (r.fields.fullName || '').split(' ')[0] + '. You can add or replace documents below.', 'ok');
+      } else {
+        state.maxStep = Math.max(state.maxStep, 3);
+      }
+    } catch (e) {
+      state.auth = null;
+      try { localStorage.removeItem(LS_AUTH); } catch (x) { /* ignore */ }
+      if (resume) VI.toast(e.message, 'error');
+    }
+  }
+  if (!state.fields.nationality) state.fields.nationality = 'Egyptian';
+
+  function saveDraft() { writeLS(LS_DRAFT, { fields: state.fields, services: state.services, step: state.step }); }
+
+  /* ── Summary sidebar ── */
+  function q() { return VI.quote(state.services, config); }
+  function egp(eur) { return rate ? VI.fmtEGP(eur * rate.effective) : '…'; }
+  function renderSummary() {
+    var qq = q();
+    var lines = config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) {
+      return '<div class="line"><span>' + esc(s.name) + '</span><b class="num">' + VI.fmtEUR(config.prices[s.key]) + '</b></div>';
+    }).join('');
+    if (qq.isPackage) lines += '<div class="line" style="color:var(--green);font-weight:700"><span>Complete Package discount</span><span class="num">−' + VI.fmtEUR(qq.saving) + '</span></div>';
+    document.getElementById('summary').innerHTML = '<div class="card-pad">' +
+      '<h3>' + (qq.isPackage ? 'Complete Package' : 'Your selection') + '</h3>' +
+      (lines || '<p class="muted small">No service selected yet.</p>') +
+      '<div class="total"><div class="muted small">Total due</div><div class="eur num">' + VI.fmtEUR(qq.totalEur) + ' <span class="muted small">EUR</span></div>' +
+      '<div class="egp num">≈ ' + egp(qq.totalEur) + ' <small class="muted">today</small></div></div>' +
+      '<div class="rate-line">' + (rate ? '1 EUR = ' + VI.fmtRate(rate.effective) + ' EGP · ' + esc(VI.rateLabel(rate)) + '. ' : '') +
+      'Calculated at today\'s exchange rate + applicable conversion fees.</div>' +
+      (state.auth ? '<div class="rate-line">Reference: <span class="ref">' + esc(state.auth.id) + '</span></div>' : '') +
+      '</div>';
+  }
+
+  /* ── Stepper ── */
+  function renderStepper() {
+    var locked = state.submitted;
+    document.getElementById('stepper').innerHTML = STEPS.map(function (s, i) {
+      var cls = i === state.step ? 'on' : (i < state.maxStep || (i <= state.maxStep && i !== state.step) ? 'done' : '');
+      var dis = locked || i > state.maxStep;
+      return '<button type="button" class="' + cls + '" data-go="' + i + '"' + (dis ? ' disabled' : '') + ' aria-current="' + (i === state.step ? 'step' : 'false') + '"><span class="n">' + (i < state.maxStep && i !== state.step ? '✓' : i + 1) + '</span><span class="t">' + esc(s.title) + '</span></button>';
+    }).join('');
+    document.querySelectorAll('[data-go]').forEach(function (b) {
+      b.onclick = function () { var to = +b.getAttribute('data-go'); if (to < state.step || validateStep()) { go(to); } };
+    });
+  }
+
+  function go(i) {
+    state.step = i;
+    state.maxStep = Math.max(state.maxStep, i);
+    saveDraft();
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /* ── Field rendering ── */
+  function fieldHtml(f) {
+    var v = state.fields[f.k] != null ? state.fields[f.k] : (f.def || '');
+    var id = 'f_' + f.k;
+    var label = '<label for="' + id + '" class="' + (f.req ? 'req' : '') + '">' + esc(f.label) + '</label>';
+    var input;
+    if (f.type === 'select') {
+      input = '<select id="' + id + '" name="' + f.k + '"><option value="">Choose…</option>' + f.options.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+    } else if (f.type === 'textarea') {
+      input = '<textarea id="' + id + '" name="' + f.k + '" maxlength="2000">' + esc(v) + '</textarea>';
+    } else if (f.type === 'seg') {
+      label = '<label class="' + (f.req ? 'req' : '') + '" id="' + id + '_l">' + esc(f.label) + '</label>';
+      input = '<div class="seg" role="radiogroup" aria-labelledby="' + id + '_l">' + f.options.map(function (o) {
+        return '<label><input type="radio" name="' + f.k + '" value="' + esc(o) + '"' + (o === v ? ' checked' : '') + '><span>' + esc(o) + '</span></label>';
+      }).join('') + '</div>';
+    } else {
+      input = '<input id="' + id + '" name="' + f.k + '" type="' + (f.type || 'text') + '" value="' + esc(v) + '"' +
+        (f.auto ? ' autocomplete="' + f.auto + '"' : '') + (f.min ? ' min="' + f.min + '" max="' + f.max + '"' : '') +
+        (f.type === 'date' ? ' max="' + VI.today() + '"' : '') + ' maxlength="200">';
+    }
+    var hidden = f.maleOnly && state.fields.gender !== 'Male';
+    return '<div class="field ' + (f.span === 2 ? 'span-2' : '') + (hidden ? ' hidden' : '') + '" data-field="' + f.k + '">' + label + input +
+      (f.hint ? '<span class="hint">' + esc(f.hint) + '</span>' : '') + '<span class="err" hidden></span></div>';
+  }
+
+  function bindFields(card) {
+    card.querySelectorAll('input:not([type=file]), select, textarea').forEach(function (el) {
+      if (!el.name || el.name === 'svc' || el.name === 'policy') return;
+      var ev = el.type === 'radio' || el.tagName === 'SELECT' ? 'change' : 'input';
+      el.addEventListener(ev, function () {
+        state.fields[el.name] = el.value;
+        var wrap = el.closest('.field');
+        if (wrap) { wrap.classList.remove('invalid'); wrap.querySelector('.err').hidden = true; }
+        if (el.name === 'gender') render();
+        saveDraft();
+      });
+    });
+  }
+
+  function setErr(k, msg) {
+    var wrap = document.querySelector('[data-field="' + k + '"]');
+    if (!wrap) return;
+    wrap.classList.add('invalid');
+    var e = wrap.querySelector('.err');
+    e.textContent = msg;
+    e.hidden = false;
+  }
+
+  function validateStep() {
+    var key = STEPS[state.step].key;
+    var ok = true;
+    if (key === 'services') {
+      if (!state.services.length) { VI.toast('Please choose at least one service.', 'error'); return false; }
+      return true;
+    }
+    (FIELDS[key] || []).forEach(function (f) {
+      var v = String(state.fields[f.k] || '').trim();
+      if (f.req && !v) { setErr(f.k, 'Required'); ok = false; return; }
+      if (!v) return;
+      if (f.k === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { setErr(f.k, 'Please check this email address.'); ok = false; }
+      if ((f.k === 'whatsapp' || f.k === 'phone') && v.replace(/\D/g, '').length < 8) { setErr(f.k, 'Please check this number.'); ok = false; }
+      if (f.k === 'dateOfBirth') {
+        var age = (Date.now() - new Date(v).getTime()) / 31557600000;
+        if (!(age > 14 && age < 80)) { setErr(f.k, 'Please check your date of birth.'); ok = false; }
+      }
+    });
+    if (!ok) {
+      var first = document.querySelector('.invalid input, .invalid select, .invalid textarea');
+      if (first) first.focus();
+    }
+    return ok;
+  }
+
+  /* ── Steps ── */
+  function navHtml(nextLabel, opts) {
+    opts = opts || {};
+    return '<div class="step-nav">' + (state.step > 0 ? '<button type="button" class="btn ghost" data-back>← Back</button>' : '<a class="btn ghost" href="index.html#services">← Services</a>') +
+      '<button type="submit" class="btn primary" ' + (opts.disabled ? 'disabled' : '') + '>' + esc(nextLabel) + '</button></div>';
+  }
+
+  function render() {
+    renderStepper();
+    renderSummary();
+    var card = document.getElementById('stepCard');
+    if (state.submitted) return renderDone(card);
+    var key = STEPS[state.step].key;
+    if (key === 'services') renderServices(card);
+    else if (key === 'documents') renderDocuments(card);
+    else if (key === 'review') renderReview(card);
+    else {
+      var intro = {
+        personal: ['Personal details', 'Use your name exactly as it appears in your passport.'],
+        contact: ['How can we reach you?', 'We will send updates about your application on WhatsApp and by email.'],
+        academic: ['Academic background', 'Tell us about your studies so far and what you want to study in Italy.']
+      }[key];
+      card.innerHTML = '<h2>' + intro[0] + '</h2><p class="lead">' + intro[1] + '</p><div class="grid-2">' +
+        FIELDS[key].map(fieldHtml).join('') + '</div>' +
+        navHtml(key === 'academic' ? 'Continue to documents →' : 'Continue →');
+      bindFields(card);
+    }
+    var back = card.querySelector('[data-back]');
+    if (back) back.onclick = function () { go(state.step - 1); };
+    card.onsubmit = onNext;
+  }
+
+  function renderServices(card) {
+    var qq = q();
+    card.innerHTML = '<h2>Choose your services</h2><p class="lead">Select one or more. Choosing all three applies the Complete Package price.</p>' +
+      '<div class="svc-pick">' + config.services.map(function (s) {
+        var on = state.services.indexOf(s.key) >= 0;
+        return '<label class="svc-option"><input type="checkbox" name="svc" value="' + s.key + '"' + (on ? ' checked' : '') + '>' +
+          '<span class="t">' + esc(s.name) + '</span><span class="p num">' + VI.fmtEUR(config.prices[s.key]) + '<small>≈ ' + egp(config.prices[s.key]) + '</small></span></label>';
+      }).join('') + '</div>' +
+      '<div style="margin-top:12px">' + (qq.isPackage ? '<div class="pkg-note">✓ Complete Package applied: ' + VI.fmtEUR(config.prices.package) + ' instead of ' + VI.fmtEUR(qq.separateEur) + '. You save ' + VI.fmtEUR(qq.saving) + '.</div>' :
+        '<button type="button" class="btn soft" id="pickAll">Choose the Complete Package (' + VI.fmtEUR(config.prices.package) + ', save ' + VI.fmtEUR(config.services.reduce(function (s, x) { return s + config.prices[x.key]; }, 0) - config.prices.package) + ')</button>') + '</div>' +
+      navHtml('Continue →');
+    card.querySelectorAll('input[name=svc]').forEach(function (cb) {
+      cb.onchange = function () {
+        state.services = Array.prototype.filter.call(card.querySelectorAll('input[name=svc]:checked'), function () { return true; }).map(function (x) { return x.value; });
+        saveDraft(); render();
+      };
+    });
+    var all = card.querySelector('#pickAll');
+    if (all) all.onclick = function () { state.services = config.services.map(function (s) { return s.key; }); saveDraft(); render(); };
+  }
+
+  async function onNext(e) {
+    e.preventDefault();
+    if (state.busy) return;
+    if (!validateStep()) return;
+    var key = STEPS[state.step].key;
+    if (key === 'contact' || key === 'academic') {
+      var btn = e.target.querySelector('[type=submit]');
+      btn.disabled = true; btn.textContent = 'Saving…';
+      state.busy = true;
+      try {
+        var res = await VI.api('start', Object.assign({ fields: pick(state.fields), services: state.services }, state.auth || {}));
+        state.auth = { id: res.id, token: res.token };
+        writeLS(LS_AUTH, state.auth);
+      } catch (err) {
+        state.busy = false;
+        VI.toast(err.message, 'error');
+        if (err.code === 'LINK') { state.auth = null; try { localStorage.removeItem(LS_AUTH); } catch (x) { /* ignore */ } }
+        btn.disabled = false; btn.textContent = 'Try again';
+        return;
+      }
+      state.busy = false;
+    }
+    if (key === 'review') return submit(e.target);
+    go(state.step + 1);
+  }
+
+  function pick(f) {
+    var out = {};
+    Object.keys(f).forEach(function (k) {
+      if (k === 'militaryStatus' && f.gender !== 'Male') return;
+      if (f[k] != null && f[k] !== '') out[k] = String(f[k]);
+    });
+    return out;
+  }
+
+  /* ── Documents ── */
+  function requiredFor(t) { return t.required || (t.maleRequired && state.fields.gender === 'Male'); }
+  function docsOf(type) { return state.docs.filter(function (d) { return d.type === type; }); }
+
+  function renderDocuments(card) {
+    var req = config.docTypes.filter(requiredFor);
+    var opt = config.docTypes.filter(function (t) { return !requiredFor(t); });
+    var done = req.filter(function (t) { return docsOf(t.key).some(function (d) { return d.status !== 'Re-upload requested'; }); }).length;
+    card.innerHTML = '<h2>Upload your documents</h2><p class="lead">PDF, JPG or PNG, up to ' + VI.fmtSize(config.limits.maxFileBytes) + ' each. Files go straight to your private Via Italia file. You can also add missing documents later.</p>' +
+      '<div class="row" style="margin-bottom:6px"><b>' + done + ' of ' + req.length + ' required documents uploaded</b></div>' +
+      '<div class="progress" style="margin-bottom:6px"><i style="width:' + Math.round(done / req.length * 100) + '%"></i></div>' +
+      '<div class="up-group-title">Required</div><div class="uploads">' + req.map(upRow).join('') + '</div>' +
+      '<div class="up-group-title">Optional</div><div class="uploads">' + opt.map(upRow).join('') + '</div>' +
+      navHtml('Review application →');
+    bindUploads(card);
+  }
+
+  function upRow(t) {
+    var list = docsOf(t.key);
+    var up = uploading[t.key];
+    var latest = list[list.length - 1];
+    var chip, cls = '';
+    if (up && up.error) { chip = '<span class="chip red">Upload failed</span>'; cls = 'bad'; }
+    else if (up) chip = '<span class="chip blue">Uploading ' + Math.round(up.p * 100) + '%</span>';
+    else if (!latest) chip = requiredFor(t) ? '<span class="chip gray">Not uploaded</span>' : '';
+    else if (latest.status === 'Approved') { chip = '<span class="chip green">Approved</span>'; cls = 'ok'; }
+    else if (latest.status === 'Re-upload requested') { chip = '<span class="chip amber">Please upload again</span>'; cls = 'bad'; }
+    else { chip = '<span class="chip green">Uploaded ✓</span>'; cls = 'ok'; }
+    var files = list.map(function (d) {
+      return '<div class="file"><span>📎</span><span class="fname">' + esc(d.fileName) + '</span><span class="muted">' + VI.fmtSize(d.size) + '</span>' +
+        (d.status !== 'Approved' ? '<button type="button" class="link-btn small" data-remove="' + d.id + '">Remove</button>' : '') + '</div>' +
+        (d.status === 'Re-upload requested' && d.note ? '<div class="note"><b>Note from Via Italia:</b> ' + esc(d.note) + '</div>' : '');
+    }).join('');
+    var btnLabel = t.multiple ? (list.length ? 'Add another file' : 'Choose file') : (latest ? 'Replace file' : 'Choose file');
+    return '<div class="up-row ' + cls + '" data-type="' + t.key + '">' +
+      '<div><div class="name">' + esc(t.name) + ' ' + chip + '</div><div class="hint">' + esc(t.hint || '') + '</div></div>' +
+      '<div><label class="btn ' + (latest && !up ? 'ghost' : 'soft') + ' sm" ' + (up && !up.error ? 'aria-disabled="true"' : '') + '>' + btnLabel +
+      '<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-file="' + t.key + '"' + (up && !up.error ? ' disabled' : '') + '></label></div>' +
+      (up && !up.error ? '<div class="file"><span class="fname">' + esc(up.name) + '</span></div><div class="progress"><i style="width:' + Math.round(up.p * 100) + '%"></i></div>' : '') +
+      (up && up.error ? '<div class="note">' + esc(up.error) + '</div>' : '') +
+      files + '</div>';
+  }
+
+  function bindUploads(card) {
+    card.querySelectorAll('[data-file]').forEach(function (inp) {
+      inp.onchange = function () { if (inp.files[0]) startUpload(inp.getAttribute('data-file'), inp.files[0]); };
+    });
+    card.querySelectorAll('.up-row').forEach(function (row) {
+      row.addEventListener('dragover', function (e) { e.preventDefault(); row.classList.add('drag'); });
+      row.addEventListener('dragleave', function () { row.classList.remove('drag'); });
+      row.addEventListener('drop', function (e) {
+        e.preventDefault(); row.classList.remove('drag');
+        var f = e.dataTransfer.files[0];
+        if (f) startUpload(row.getAttribute('data-type'), f);
+      });
+    });
+    card.querySelectorAll('[data-remove]').forEach(function (b) {
+      b.onclick = async function () {
+        if (!confirm('Remove this file?')) return;
+        try {
+          await VI.api('removeDoc', Object.assign({ docId: b.getAttribute('data-remove') }, state.auth));
+          state.docs = state.docs.filter(function (d) { return d.id !== b.getAttribute('data-remove'); });
+          render();
+        } catch (err) { VI.toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  function refreshRow(type) {
+    var row = document.querySelector('.up-row[data-type="' + type + '"]');
+    if (!row || STEPS[state.step].key !== 'documents') return;
+    var t = config.docTypes.filter(function (x) { return x.key === type; })[0];
+    var tmp = document.createElement('div');
+    tmp.innerHTML = upRow(t);
+    row.replaceWith(tmp.firstChild);
+    bindUploads(document.getElementById('stepCard'));
+  }
+
+  async function startUpload(type, file) {
+    uploading[type] = { name: file.name, p: 0 };
+    refreshRow(type);
+    try {
+      var doc = await VI.uploadFile('upload', file, Object.assign({ docType: type }, state.auth), config.limits, function (p) {
+        uploading[type].p = p;
+        var row = document.querySelector('.up-row[data-type="' + type + '"]');
+        if (row) {
+          var bar = row.querySelector('.progress i'); if (bar) bar.style.width = Math.round(p * 100) + '%';
+          var chip = row.querySelector('.chip.blue'); if (chip) chip.textContent = 'Uploading ' + Math.round(p * 100) + '%';
+        }
+      });
+      delete uploading[type];
+      var t = config.docTypes.filter(function (x) { return x.key === type; })[0];
+      if (!t.multiple) state.docs = state.docs.filter(function (d) { return d.type !== type; });
+      state.docs.push(doc);
+      VI.toast(t.name + ' uploaded.', 'ok');
+      render();
+    } catch (err) {
+      uploading[type] = { name: file.name, p: 0, error: err.message };
+      refreshRow(type);
+    }
+  }
+
+  /* ── Review & submit ── */
+  function renderReview(card) {
+    var qq = q();
+    var missing = config.docTypes.filter(function (t) { return requiredFor(t) && !docsOf(t.key).some(function (d) { return d.status !== 'Re-upload requested'; }); });
+    var stillUploading = Object.keys(uploading).some(function (k) { return !uploading[k].error; });
+    function dl(key) {
+      return '<dl>' + FIELDS[key].filter(function (f) { return !(f.maleOnly && state.fields.gender !== 'Male'); }).map(function (f) {
+        return '<dt>' + esc(f.label) + '</dt><dd>' + (state.fields[f.k] ? esc(state.fields[f.k]) : '<span class="muted">—</span>') + '</dd>';
+      }).join('') + '</dl>';
+    }
+    function h(title, step) { return '<h3>' + title + ' <button type="button" class="link-btn" data-edit="' + step + '">Edit</button></h3>'; }
+    card.innerHTML = '<h2>Review &amp; submit</h2><p class="lead">Check your details, then accept the payment policy to send your application.</p>' +
+      '<div class="review">' +
+      h('Services', 0) + '<dl><dt>Selected</dt><dd>' + esc(config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (qq.isPackage ? ' <span class="chip green plain">Complete Package</span>' : '') + '</dd>' +
+      '<dt>Total due</dt><dd><b class="num">' + VI.fmtEUR(qq.totalEur) + '</b> <span class="muted num">≈ ' + egp(qq.totalEur) + ' today</span></dd></dl>' +
+      h('Personal details', 1) + dl('personal') + h('Contact', 2) + dl('contact') + h('Academic background', 3) + dl('academic') +
+      h('Documents', 4) + '<dl>' + config.docTypes.filter(function (t) { return requiredFor(t) || docsOf(t.key).length; }).map(function (t) {
+        var list = docsOf(t.key);
+        return '<dt>' + esc(t.name) + '</dt><dd>' + (list.length ? list.map(function (d) { return esc(d.fileName); }).join(', ') : '<span class="chip amber plain">Missing</span>') + '</dd>';
+      }).join('') + '</dl></div>' +
+      (missing.length ? '<div class="callout warn" style="margin-top:18px"><b>' + missing.length + ' required document' + (missing.length > 1 ? 's are' : ' is') + ' missing:</b> ' + esc(missing.map(function (t) { return t.name; }).join(', ')) + '. You can still submit now and upload them later with your personal link.</div>' : '') +
+      '<div class="callout info" style="margin-top:14px">Payment: ' + VI.fmtEUR(qq.totalEur) + ' EUR' + (rate ? ', or about ' + egp(qq.totalEur) + ' at today\'s rate (1 EUR = ' + VI.fmtRate(rate.effective) + ' EGP incl. ' + rate.feePct + '% conversion fees)' : '') + '. The final EGP amount is fixed on the day you pay. We will contact you with payment details.</div>' +
+      '<div style="margin-top:18px" data-field="policy"><label class="check"><input type="checkbox" name="policy"' + (state.policy ? ' checked' : '') + '> <span>I have read and accept the Via Italia <button type="button" class="link-btn" id="readPolicy">Payment &amp; Refund Policy</button>, and I confirm that my documents are genuine.</span></label><span class="err" hidden></span></div>' +
+      navHtml(state.status !== 'Draft' ? 'Save changes' : 'Submit application', { disabled: stillUploading });
+    card.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { go(+b.getAttribute('data-edit')); }; });
+    var cb = card.querySelector('input[name=policy]');
+    cb.onchange = function () { state.policy = cb.checked; card.querySelector('[data-field=policy] .err').hidden = true; };
+    card.querySelector('#readPolicy').onclick = function (e) { e.preventDefault(); VI.showPolicy(config, function () { state.policy = true; cb.checked = true; }); };
+  }
+
+  async function submit(form) {
+    if (!state.policy) {
+      var e = form.querySelector('[data-field=policy] .err');
+      e.textContent = 'Please accept the Payment & Refund Policy to continue.';
+      e.hidden = false;
+      return;
+    }
+    var btn = form.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    state.busy = true;
+    try {
+      var qq = q();
+      var res = await VI.api('submit', Object.assign({
+        fields: pick(state.fields), services: state.services, policyAccepted: true,
+        quote: rate ? { rate: rate.effective, egp: qq.totalEur * rate.effective } : null
+      }, state.auth));
+      state.submitted = res;
+      state.status = res.status;
+      try { localStorage.removeItem(LS_DRAFT); } catch (x) { /* ignore */ }
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      VI.toast(err.message, 'error');
+      btn.disabled = false; btn.textContent = 'Try again';
+    }
+    state.busy = false;
+  }
+
+  function renderDone(card) {
+    var res = state.submitted;
+    var link = location.origin + location.pathname + '?resume=' + encodeURIComponent(state.auth.id) + '.' + encodeURIComponent(state.auth.token);
+    var missingNames = config.docTypes.filter(function (t) { return res.missing.indexOf(t.key) >= 0; }).map(function (t) { return t.name; });
+    var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I just submitted my application. My reference is ' + res.id + '.') : '';
+    card.onsubmit = function (e) { e.preventDefault(); };
+    card.innerHTML = '<div class="done-card"><div class="tick">✓</div><h2>Application received</h2>' +
+      '<p class="muted">Thank you, ' + esc((state.fields.fullName || '').split(' ')[0]) + '. Your reference is <span class="ref">' + esc(res.id) + '</span>.</p>' +
+      (missingNames.length ? '<div class="callout warn" style="text-align:left;margin:18px 0">Still missing: <b>' + esc(missingNames.join(', ')) + '</b>. Upload them any time with your personal link below.</div>' :
+        '<div class="callout ok" style="text-align:left;margin:18px 0">All required documents are uploaded. An advisor will review your file and contact you on WhatsApp.</div>') +
+      '<div class="field" style="text-align:left;margin-top:8px"><label for="myLink">Your personal application link (keep it private)</label>' +
+      '<div class="row" style="flex-wrap:nowrap"><input id="myLink" type="text" readonly value="' + esc(link) + '"><button type="button" class="btn ghost" id="copyLink">Copy</button></div>' +
+      '<span class="hint">Open it later on this or another device to add or replace documents.</span></div>' +
+      '<div class="row" style="justify-content:center;margin-top:22px">' + (wa ? '<a class="btn wa" target="_blank" rel="noopener" href="' + esc(wa) + '">Message us on WhatsApp</a>' : '') +
+      '<a class="btn ghost" href="apply.html">Back to my application</a><a class="btn ghost" href="index.html">Home</a></div></div>';
+    card.querySelector('#copyLink').onclick = function () {
+      var inp = card.querySelector('#myLink');
+      inp.select();
+      (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject()).then(function () { VI.toast('Link copied.', 'ok'); }, function () { document.execCommand('copy'); VI.toast('Link copied.', 'ok'); });
+    };
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

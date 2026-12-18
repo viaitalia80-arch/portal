@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Via Italia – Services & Pricing</title>
+<meta name="description" content="University admission, scholarships and study visa support for students moving to Italy. Clear prices in EUR with today's EGP equivalent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="tricolor"></div>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Study &amp; visa consulting</small></span></a>
+    <nav class="site-nav">
+      <a href="#services">Services</a>
+      <a href="#how">How it works</a>
+      <a href="#documents">Documents</a>
+      <a href="#" data-policy>Payment policy</a>
+      <a class="btn primary sm" href="apply.html">Start application</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">Study in Italy</span>
+        <h1>Your path to an Italian university, <em>handled step by step.</em></h1>
+        <p class="lede">Via Italia helps students from Egypt choose the right programme, win scholarships and get the study visa, with one team following your file from the first form to your arrival in Italy.</p>
+        <div class="row">
+          <a class="btn primary lg" href="#services">See services &amp; prices</a>
+          <a class="btn ghost lg" href="apply.html">Start your application</a>
+        </div>
+        <div class="trust"><span>Prices fixed in Euro</span><span>Pay in EUR or EGP</span><span>Every payment receipted</span></div>
+      </div>
+      <aside class="card rate-card" aria-live="polite">
+        <div class="row" style="justify-content:space-between">
+          <b>Today's exchange rate</b>
+          <span class="rate-source"><span class="live-dot" id="rateDot"></span><span id="rateSource">Loading…</span></span>
+        </div>
+        <div class="big num" id="rateBig"><span class="skeleton">1 EUR = 00.00 EGP</span></div>
+        <div class="muted small" id="rateUpdated">&nbsp;</div>
+        <dl>
+          <dt>Market rate</dt><dd class="num" id="rateBase">—</dd>
+          <dt>Conversion fees</dt><dd class="num" id="rateFee">—</dd>
+          <dt>Rate used for EGP prices</dt><dd class="num" id="rateEff">—</dd>
+        </dl>
+        <p class="fee-note">EGP amounts are calculated at today's exchange rate + applicable conversion fees. The amount you pay is fixed on the day of payment.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section class="section" id="services">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <h2>Services &amp; pricing</h2>
+          <p>Choose one service, combine several, or take the complete package.</p>
+        </div>
+        <span class="spacer"></span>
+        <button class="link-btn small" data-policy>Read the Payment &amp; Refund Policy</button>
+      </div>
+      <div class="pricing" id="pricing">
+        <div class="card price-card"><div class="skeleton" style="height:320px"></div></div>
+        <div class="card price-card"><div class="skeleton" style="height:320px"></div></div>
+        <div class="card price-card"><div class="skeleton" style="height:320px"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="section-head"><div><h2>How it works</h2><p>Four steps, and you always know where your file stands.</p></div></div>
+      <div class="steps">
+        <div class="card"><h3>Choose your service</h3><p>Pick a service or the complete package. Prices are in Euro, with today's EGP equivalent.</p></div>
+        <div class="card"><h3>Apply online</h3><p>Fill in the form and upload your documents as PDF, JPG or PNG. You can come back later to add more.</p></div>
+        <div class="card"><h3>We review your file</h3><p>An advisor checks every document and contacts you on WhatsApp if anything needs fixing.</p></div>
+        <div class="card"><h3>Admission &amp; visa</h3><p>We submit your applications, track scholarships and prepare your visa file until you arrive.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="documents">
+    <div class="wrap">
+      <div class="section-head"><div><h2>Documents you will need</h2><p>Have these ready as PDF, JPG or PNG files (max 10 MB each).</p></div></div>
+      <div class="card"><div class="doclist" id="doclist"></div></div>
+    </div>
+  </section>
+</main>
+
+<div class="sel-bar" id="selBar" aria-live="polite">
+  <div class="wrap">
+    <div>
+      <div class="sum" id="selSum"></div>
+      <div class="hint" id="selHint"></div>
+    </div>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="selClear">Clear</button>
+    <a class="btn primary" id="selGo" href="apply.html">Start application →</a>
+  </div>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© <span id="yr"></span> Via Italia · Educational &amp; visa consulting</span>
+    <span class="spacer"></span>
+    <button class="link-btn small" data-policy style="color:inherit">Payment &amp; Refund Policy</button>
+    <a href="admin.html">Staff login</a>
+  </div>
+</footer>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  'use strict';
+  var esc = VI.esc;
+  document.getElementById('yr').textContent = new Date().getFullYear();
+  VI.demoBanner();
+
+  var ICONS = {
+    university: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-5 9 5-9 5-9-5z"/><path d="M7 11v5c3 2 7 2 10 0v-5"/><path d="M21 9v6"/></svg>',
+    scholarship: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/></svg>',
+    visa: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17h8"/></svg>'
+  };
+  var COPY = {
+    university: { desc: 'We pick the right programmes for your profile and handle your applications end to end.', items: ['Programme & university shortlist for your profile', 'Document check, CV and motivation letter guidance', 'Online applications and Universitaly pre-enrolment', 'Follow-up until your admission letter arrives'] },
+    scholarship: { desc: 'We find the scholarships you qualify for and prepare a strong, on-time application.', items: ['Eligibility check for regional (DSU) and university scholarships', 'Family income / ISEE document guidance', 'Application submission and deadline tracking', 'Follow-up on results and appeals'] },
+    visa: { desc: 'From the visa file to your first weeks in Italy, we prepare every step with you.', items: ['Study visa checklist and full file review', 'Embassy appointment guidance and interview preparation', 'Residence permit (permesso di soggiorno) help on arrival', 'Codice fiscale and first-week assistance in Italy'] }
+  };
+
+  var config, rate;
+  try {
+    config = await VI.config();
+  } catch (e) {
+    document.getElementById('pricing').innerHTML = '<div class="card card-pad span-all">Prices could not be loaded. Please refresh the page.</div>';
+    return;
+  }
+  document.querySelectorAll('[data-policy]').forEach(function (b) {
+    b.addEventListener('click', function (e) { e.preventDefault(); VI.showPolicy(config); });
+  });
+
+  var selected = [];
+  function egp(eur) { return rate ? VI.fmtEGP(eur * rate.effective) : '…'; }
+
+  function renderDocs() {
+    document.getElementById('doclist').innerHTML = config.docTypes.map(function (t) {
+      var tag = t.required ? '<span class="chip green plain tag">Required</span>' : t.maleRequired ? '<span class="chip amber plain tag">Males</span>' : '<span class="chip gray plain tag">Optional</span>';
+      return '<div><span>📄</span><span>' + esc(t.name) + '</span>' + tag + '</div>';
+    }).join('');
+  }
+
+  function renderCards() {
+    var p = config.prices;
+    var keys = config.services.map(function (s) { return s.key; });
+    var separate = keys.reduce(function (s, k) { return s + p[k]; }, 0);
+    var html = config.services.map(function (s) {
+      var c = COPY[s.key] || { desc: '', items: [] };
+      var on = selected.indexOf(s.key) >= 0;
+      return '<article class="card price-card' + (on ? ' selected' : '') + '" data-key="' + s.key + '">' +
+        '<div class="icon">' + (ICONS[s.key] || '') + '</div>' +
+        '<h3>' + esc(s.name) + '</h3><p class="desc">' + esc(c.desc) + '</p>' +
+        '<div class="price"><span class="eur num">' + VI.fmtEUR(p[s.key]) + '</span><span class="unit">EUR</span></div>' +
+        '<div class="egp num" data-egp="' + p[s.key] + '">≈ ' + egp(p[s.key]) + ' <small>today</small></div>' +
+        '<ul>' + c.items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>' +
+        '<div class="actions"><a class="btn primary" href="apply.html?services=' + s.key + '">Select service</a>' +
+        '<label class="add-toggle"><input type="checkbox" data-toggle="' + s.key + '"' + (on ? ' checked' : '') + '> Combine with other services</label></div>' +
+        '</article>';
+    }).join('');
+    var pkgOn = selected.length === keys.length;
+    html += '<article class="card price-card package' + (pkgOn ? ' selected' : '') + '">' +
+      '<span class="ribbon">Best value</span>' +
+      '<div><span class="eyebrow" style="background:rgba(255,255,255,.14);color:#fff">All services</span>' +
+      '<h3>Complete Package</h3><p class="desc">University admission, scholarship applications and the full visa service, with one advisor following your file from start to arrival in Italy.</p>' +
+      '<div class="price"><span class="eur num">' + VI.fmtEUR(p.package) + '</span><span class="unit">EUR</span><span class="strike num">' + VI.fmtEUR(separate) + '</span></div>' +
+      '<div class="egp num" data-egp="' + p.package + '">≈ ' + egp(p.package) + ' <small>today</small></div>' +
+      '<span class="save">You save ' + VI.fmtEUR(separate - p.package) + ' compared to booking separately</span></div>' +
+      '<div style="display:flex;flex-direction:column"><ul>' +
+      ['Everything in University Admission', 'Everything in Scholarship Admission', 'Everything in Visa Service & Assistance', 'One dedicated advisor for your whole file', 'Priority document review'].map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') +
+      '</ul><div class="actions"><a class="btn primary lg" href="apply.html?services=' + keys.join(',') + '">Choose the Complete Package</a></div></div>' +
+      '</article>';
+    document.getElementById('pricing').innerHTML = html;
+    document.querySelectorAll('[data-toggle]').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var k = cb.getAttribute('data-toggle');
+        selected = cb.checked ? selected.concat(k) : selected.filter(function (x) { return x !== k; });
+        renderCards();
+        renderBar();
+      });
+    });
+  }
+
+  function renderBar() {
+    var bar = document.getElementById('selBar');
+    if (!selected.length) { bar.classList.remove('show'); return; }
+    var q = VI.quote(selected, config);
+    var names = config.services.filter(function (s) { return q.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; });
+    document.getElementById('selSum').textContent = names.length + (names.length === 1 ? ' service' : ' services') + ' · ' + VI.fmtEUR(q.totalEur) + ' (≈ ' + egp(q.totalEur) + ')';
+    document.getElementById('selHint').textContent = q.isPackage ? 'Complete Package price applied: you save ' + VI.fmtEUR(q.saving) + '.' :
+      (q.services.length === config.services.length - 1 ? 'Add the last service to get the Complete Package for ' + VI.fmtEUR(config.prices.package) + '.' : names.join(' + '));
+    document.getElementById('selGo').href = 'apply.html?services=' + q.services.join(',');
+    bar.classList.add('show');
+  }
+  document.getElementById('selClear').onclick = function () { selected = []; renderCards(); renderBar(); };
+
+  renderDocs();
+  renderCards();
+
+  rate = await VI.getRate(config);
+  document.getElementById('rateBig').textContent = '1 EUR = ' + VI.fmtRate(rate.effective) + ' EGP';
+  document.getElementById('rateBase').textContent = VI.fmtRate(rate.base) + ' EGP';
+  document.getElementById('rateFee').textContent = '+ ' + rate.feePct + '%';
+  document.getElementById('rateEff').textContent = VI.fmtRate(rate.effective) + ' EGP';
+  document.getElementById('rateSource').textContent = rate.source === 'live' ? 'Live rate' : 'Official rate';
+  document.getElementById('rateDot').classList.toggle('off', rate.source !== 'live');
+  document.getElementById('rateUpdated').textContent = VI.rateLabel(rate);
+  renderCards();
+  renderBar();
+})();
+</script>
+</body>
+</html>
