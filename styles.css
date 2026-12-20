@@ -257,7 +257,7 @@ dialog.modal::backdrop { background: rgba(15, 25, 20, .45); backdrop-filter: blu
 /* ───────── Application page ───────── */
 .apply-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; align-items: start; padding: 28px 0 40px; }
 .apply-aside { position: sticky; top: 84px; }
-@media (max-width: 920px) { .apply-layout { grid-template-columns: 1fr; } .apply-aside { position: static; order: -1; } }
+@media (max-width: 920px) { .apply-layout { grid-template-columns: minmax(0, 1fr); } .apply-aside { position: static; order: -1; } }
 .stepper { display: flex; gap: 6px; margin-bottom: 18px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .stepper::-webkit-scrollbar { display: none; }
 .stepper button { flex: 1 0 auto; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 8px 10px 10px; font: 600 .85rem var(--font); color: var(--muted); border-bottom: 3px solid var(--line); cursor: pointer; text-align: left; }
