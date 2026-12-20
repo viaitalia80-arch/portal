@@ -17,6 +17,7 @@
     <nav class="site-nav">
       <a href="index.html#services">Services &amp; prices</a>
       <a href="#" data-policy>Payment policy</a>
+      <a href="account.html">My account</a>
     </nav>
   </div>
 </header>
@@ -24,6 +25,7 @@
 <main class="wrap">
   <div class="apply-layout">
     <div>
+      <div class="acct-bar" id="acctBar"></div>
       <nav class="stepper" id="stepper" aria-label="Application steps"></nav>
       <form class="card step-card" id="stepCard" novalidate></form>
     </div>
@@ -44,9 +46,10 @@
   var STEPS = [
     { key: 'services', title: 'Services' },
     { key: 'personal', title: 'Personal details' },
-    { key: 'contact', title: 'Contact' },
+    { key: 'contact', title: 'Contact & account' },
     { key: 'academic', title: 'Academic background' },
     { key: 'documents', title: 'Documents' },
+    { key: 'payment', title: 'Payment' },
     { key: 'review', title: 'Review & submit' }
   ];
   var OPTIONS = {
@@ -90,14 +93,18 @@
   function readLS(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
 
-  var config, rate;
-  var state = { step: 0, maxStep: 0, services: [], fields: {}, auth: readLS(LS_AUTH), docs: [], policy: false, status: 'Draft', submitted: null, busy: false };
+  var config;
+  var LAST = STEPS.length - 1;
+  function stepIndex(key) { return STEPS.map(function (s) { return s.key; }).indexOf(key); }
+  var state = {
+    step: 0, maxStep: 0, services: [], fields: {}, auth: readLS(LS_AUTH), docs: [], policy: false, status: 'Draft', submitted: null, busy: false,
+    docsLater: false, hasAccount: false, username: '', account: { username: '', password: '', password2: '' }, totalEgp: null, paidEgp: 0, paymentStatus: 'Unpaid'
+  };
   var uploading = {};
 
   try { config = await VI.config(); }
   catch (e) { document.getElementById('stepCard').innerHTML = '<p>We could not load the form. Please refresh the page.</p>'; return; }
   document.querySelectorAll('[data-policy]').forEach(function (b) { b.addEventListener('click', function (e) { e.preventDefault(); VI.showPolicy(config); }); });
-  VI.getRate(config).then(function (r) { rate = r; renderSummary(); if (STEPS[state.step].key === 'services' || STEPS[state.step].key === 'review') render(); });
 
   /* ── Initial state: resume link, saved draft, or ?services= ── */
   var params = new URLSearchParams(location.search);
@@ -110,6 +117,7 @@
   var draft = readLS(LS_DRAFT) || {};
   state.fields = draft.fields || {};
   state.services = draft.services || [];
+  state.docsLater = !!draft.docsLater;
   if (params.get('services')) {
     var keys = config.services.map(function (s) { return s.key; });
     state.services = params.get('services').split(',').filter(function (k) { return keys.indexOf(k) >= 0; });
@@ -126,38 +134,66 @@
       state.docs = r.docs;
       state.status = r.status;
       state.policy = false;
+      state.hasAccount = r.hasAccount;
+      state.username = r.username || '';
+      state.paidEgp = r.paidEgp;
+      state.paymentStatus = r.paymentStatus;
       if (r.status !== 'Draft') {
-        state.step = state.maxStep = 4;
-        VI.toast('Welcome back, ' + (r.fields.fullName || '').split(' ')[0] + '. You can add or replace documents below.', 'ok');
+        state.docsLater = r.docsLater;
+        state.totalEgp = r.totalEgp;
+        state.step = stepIndex('documents');
+        state.maxStep = LAST;
+        VI.toast('Welcome back, ' + (r.fields.fullName || '').split(' ')[0] + '. You can add documents and payment screenshots here.', 'ok');
       } else {
         state.maxStep = Math.max(state.maxStep, 3);
+        if (!draft.step && !params.get('services')) state.step = 3;
       }
     } catch (e) {
+      var wasSession = state.auth && state.auth.csession;
       state.auth = null;
       try { localStorage.removeItem(LS_AUTH); } catch (x) { /* ignore */ }
+      if (wasSession) { location.replace('account.html?expired=1'); return; }
       if (resume) VI.toast(e.message, 'error');
     }
   }
   if (!state.fields.nationality) state.fields.nationality = 'Egyptian';
 
-  function saveDraft() { writeLS(LS_DRAFT, { fields: state.fields, services: state.services, step: state.step }); }
+  function saveDraft() { writeLS(LS_DRAFT, { fields: state.fields, services: state.services, step: state.step, docsLater: state.docsLater }); }
+
+  /* ── Account bar ── */
+  function renderAcct() {
+    var bar = document.getElementById('acctBar');
+    if (state.hasAccount && state.auth) {
+      bar.innerHTML = '<span>Signed in as <b>' + esc(state.username) + '</b>' + (state.auth.id ? ' · <span class="ref">' + esc(state.auth.id) + '</span>' : '') + '</span><button type="button" class="link-btn small" id="signOut">Sign out</button>';
+      bar.querySelector('#signOut').onclick = signOut;
+    } else {
+      bar.innerHTML = '<span>Already applied?</span><a href="account.html">Sign in to your account</a>';
+    }
+  }
+  function signOut() {
+    if (state.auth && state.auth.csession) VI.api('clientLogout', { csession: state.auth.csession }).catch(function () {});
+    try { localStorage.removeItem(LS_AUTH); localStorage.removeItem(LS_DRAFT); } catch (x) { /* ignore */ }
+    location.href = 'account.html';
+  }
 
   /* ── Summary sidebar ── */
   function q() { return VI.quote(state.services, config); }
-  function egp(eur) { return rate ? VI.fmtEGP(eur * rate.effective) : '…'; }
+  function egp(n) { return VI.fmtEGP(n); }
+  function totalDue() { return state.status !== 'Draft' && state.totalEgp != null ? state.totalEgp : q().totalEgp; }
   function renderSummary() {
     var qq = q();
     var lines = config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) {
-      return '<div class="line"><span>' + esc(s.name) + '</span><b class="num">' + VI.fmtEUR(config.prices[s.key]) + '</b></div>';
+      return '<div class="line"><span>' + esc(s.name) + '</span><b class="num">' + egp(config.pricesEgp[s.key]) + '</b></div>';
     }).join('');
-    if (qq.isPackage) lines += '<div class="line" style="color:var(--green);font-weight:700"><span>Complete Package discount</span><span class="num">−' + VI.fmtEUR(qq.saving) + '</span></div>';
+    if (qq.isPackage) lines += '<div class="line" style="color:var(--green);font-weight:700"><span>Complete Package discount</span><span class="num">−' + egp(qq.savingEgp) + '</span></div>';
+    var total = totalDue();
     document.getElementById('summary').innerHTML = '<div class="card-pad">' +
       '<h3>' + (qq.isPackage ? 'Complete Package' : 'Your selection') + '</h3>' +
       (lines || '<p class="muted small">No service selected yet.</p>') +
-      '<div class="total"><div class="muted small">Total due</div><div class="eur num">' + VI.fmtEUR(qq.totalEur) + ' <span class="muted small">EUR</span></div>' +
-      '<div class="egp num">≈ ' + egp(qq.totalEur) + ' <small class="muted">today</small></div></div>' +
-      '<div class="rate-line">' + (rate ? '1 EUR = ' + VI.fmtRate(rate.effective) + ' EGP · ' + esc(VI.rateLabel(rate)) + '. ' : '') +
-      'Calculated at today\'s exchange rate + applicable conversion fees.</div>' +
+      '<div class="total"><div class="muted small">Total to pay</div><div class="eur num">' + egp(total) + '</div>' +
+      '<div class="egp num">' + VI.fmtEUR(qq.totalEur) + ' <small class="muted">EUR</small></div></div>' +
+      (state.paidEgp > 0 ? '<div class="rate-line">Confirmed paid: <b class="num">' + egp(state.paidEgp) + '</b> · ' + esc(state.paymentStatus) + '</div>' : '') +
+      '<div class="rate-line">Fixed price in EGP. Pay by InstaPay at the Payment step.</div>' +
       (state.auth ? '<div class="rate-line">Reference: <span class="ref">' + esc(state.auth.id) + '</span></div>' : '') +
       '</div>';
   }
@@ -208,11 +244,32 @@
       (f.hint ? '<span class="hint">' + esc(f.hint) + '</span>' : '') + '<span class="err" hidden></span></div>';
   }
 
+  function accountHtml() {
+    if (state.hasAccount) {
+      return '<div class="callout ok" style="margin-top:18px">Your account: <b>' + esc(state.username) + '</b>. Sign in with it any time to upload documents.</div>';
+    }
+    var a = state.account;
+    function f(k, label, type, auto, hint, span) {
+      return '<div class="field' + (span ? ' span-2' : '') + '" data-field="acc_' + k + '"><label for="acc_' + k + '" class="req">' + label + '</label>' +
+        '<input id="acc_' + k + '" name="acc_' + k + '" type="' + type + '" autocomplete="' + auto + '" autocapitalize="none" maxlength="60" value="' + esc(a[k]) + '">' +
+        (hint ? '<span class="hint">' + hint + '</span>' : '') + '<span class="err" hidden></span></div>';
+    }
+    return '<h3 style="margin:26px 0 4px">Create your account</h3><p class="muted small" style="margin:0 0 12px">You will use it to sign in later, upload your documents and follow your application.</p>' +
+      '<div class="grid-2">' + f('username', 'Username', 'text', 'username', 'Letters and numbers, no spaces. Your email address also works.', true) +
+      f('password', 'Password', 'password', 'new-password', 'At least 8 characters.') + f('password2', 'Repeat password', 'password', 'new-password') + '</div>';
+  }
+
   function bindFields(card) {
     card.querySelectorAll('input:not([type=file]), select, textarea').forEach(function (el) {
-      if (!el.name || el.name === 'svc' || el.name === 'policy') return;
+      if (!el.name || el.name === 'svc' || el.name === 'policy' || el.name === 'docsMode' || el.name === 'payAmount') return;
       var ev = el.type === 'radio' || el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(ev, function () {
+        var wrap0 = el.closest('.field');
+        if (el.name.indexOf('acc_') === 0) {
+          state.account[el.name.slice(4)] = el.value;
+          if (wrap0) { wrap0.classList.remove('invalid'); wrap0.querySelector('.err').hidden = true; }
+          return;
+        }
         state.fields[el.name] = el.value;
         var wrap = el.closest('.field');
         if (wrap) { wrap.classList.remove('invalid'); wrap.querySelector('.err').hidden = true; }
@@ -237,6 +294,24 @@
     if (key === 'services') {
       if (!state.services.length) { VI.toast('Please choose at least one service.', 'error'); return false; }
       return true;
+    }
+    if (key === 'documents') {
+      if (state.docsLater && !(hasDoc('id_front') && hasDoc('id_back'))) {
+        VI.toast('To upload your documents later, please upload the front and the back of your national ID now.', 'error');
+        return false;
+      }
+      return !stillUploading() || (VI.toast('Please wait until the upload finishes.', 'error'), false);
+    }
+    if (key === 'payment') {
+      if (!hasDoc('payment')) { VI.toast('Please upload the screenshot of your InstaPay payment.', 'error'); return false; }
+      return !stillUploading() || (VI.toast('Please wait until the upload finishes.', 'error'), false);
+    }
+    if (key === 'contact' && !state.hasAccount) {
+      var a = state.account;
+      var u = String(a.username || '').trim().toLowerCase();
+      if (!/^[a-z0-9._@-]{3,60}$/.test(u)) { setErr('acc_username', 'At least 3 letters or numbers, no spaces.'); ok = false; }
+      if (String(a.password || '').length < 8) { setErr('acc_password', 'Use at least 8 characters.'); ok = false; }
+      else if (a.password !== a.password2) { setErr('acc_password2', 'The passwords do not match.'); ok = false; }
     }
     (FIELDS[key] || []).forEach(function (f) {
       var v = String(state.fields[f.k] || '').trim();
@@ -264,6 +339,7 @@
   }
 
   function render() {
+    renderAcct();
     renderStepper();
     renderSummary();
     var card = document.getElementById('stepCard');
@@ -271,15 +347,16 @@
     var key = STEPS[state.step].key;
     if (key === 'services') renderServices(card);
     else if (key === 'documents') renderDocuments(card);
+    else if (key === 'payment') renderPayment(card);
     else if (key === 'review') renderReview(card);
     else {
       var intro = {
         personal: ['Personal details', 'Use your name exactly as it appears in your passport.'],
-        contact: ['How can we reach you?', 'We will send updates about your application on WhatsApp and by email.'],
+        contact: ['Contact & account', 'We will send updates on WhatsApp and by email. Your account lets you sign in later to upload documents.'],
         academic: ['Academic background', 'Tell us about your studies so far and what you want to study in Italy.']
       }[key];
       card.innerHTML = '<h2>' + intro[0] + '</h2><p class="lead">' + intro[1] + '</p><div class="grid-2">' +
-        FIELDS[key].map(fieldHtml).join('') + '</div>' +
+        FIELDS[key].map(fieldHtml).join('') + '</div>' + (key === 'contact' ? accountHtml() : '') +
         navHtml(key === 'academic' ? 'Continue to documents →' : 'Continue →');
       bindFields(card);
     }
@@ -294,10 +371,10 @@
       '<div class="svc-pick">' + config.services.map(function (s) {
         var on = state.services.indexOf(s.key) >= 0;
         return '<label class="svc-option"><input type="checkbox" name="svc" value="' + s.key + '"' + (on ? ' checked' : '') + '>' +
-          '<span class="t">' + esc(s.name) + '</span><span class="p num">' + VI.fmtEUR(config.prices[s.key]) + '<small>≈ ' + egp(config.prices[s.key]) + '</small></span></label>';
+          '<span class="t">' + esc(s.name) + '</span><span class="p num">' + egp(config.pricesEgp[s.key]) + '<small>' + VI.fmtEUR(config.prices[s.key]) + '</small></span></label>';
       }).join('') + '</div>' +
-      '<div style="margin-top:12px">' + (qq.isPackage ? '<div class="pkg-note">✓ Complete Package applied: ' + VI.fmtEUR(config.prices.package) + ' instead of ' + VI.fmtEUR(qq.separateEur) + '. You save ' + VI.fmtEUR(qq.saving) + '.</div>' :
-        '<button type="button" class="btn soft" id="pickAll">Choose the Complete Package (' + VI.fmtEUR(config.prices.package) + ', save ' + VI.fmtEUR(config.services.reduce(function (s, x) { return s + config.prices[x.key]; }, 0) - config.prices.package) + ')</button>') + '</div>' +
+      '<div style="margin-top:12px">' + (qq.isPackage ? '<div class="pkg-note">✓ Complete Package applied: ' + egp(config.pricesEgp.package) + ' (' + VI.fmtEUR(config.prices.package) + ') instead of ' + egp(qq.separateEgp) + '. You save ' + egp(qq.savingEgp) + '.</div>' :
+        '<button type="button" class="btn soft" id="pickAll">Choose the Complete Package (' + egp(config.pricesEgp.package) + ', save ' + egp(config.services.reduce(function (s, x) { return s + config.pricesEgp[x.key]; }, 0) - config.pricesEgp.package) + ')</button>') + '</div>' +
       navHtml('Continue →');
     card.querySelectorAll('input[name=svc]').forEach(function (cb) {
       cb.onchange = function () {
@@ -319,13 +396,16 @@
       btn.disabled = true; btn.textContent = 'Saving…';
       state.busy = true;
       try {
-        var res = await VI.api('start', Object.assign({ fields: pick(state.fields), services: state.services }, state.auth || {}));
-        state.auth = { id: res.id, token: res.token };
+        var payload = Object.assign({ fields: pick(state.fields), services: state.services }, state.auth || {});
+        if (!state.hasAccount && key === 'contact') payload.account = { username: state.account.username.trim(), password: state.account.password };
+        var res = await VI.api('start', payload);
+        state.auth = res.csession ? { id: res.id, csession: res.csession } : { id: res.id, token: res.token };
         writeLS(LS_AUTH, state.auth);
+        if (res.username) { state.hasAccount = true; state.username = res.username; state.account = { username: '', password: '', password2: '' }; }
       } catch (err) {
         state.busy = false;
         VI.toast(err.message, 'error');
-        if (err.code === 'LINK') { state.auth = null; try { localStorage.removeItem(LS_AUTH); } catch (x) { /* ignore */ } }
+        if (err.code === 'LINK' || err.code === 'LOGIN') { state.auth = null; state.hasAccount = false; try { localStorage.removeItem(LS_AUTH); } catch (x) { /* ignore */ } }
         btn.disabled = false; btn.textContent = 'Try again';
         return;
       }
@@ -345,19 +425,60 @@
   }
 
   /* ── Documents ── */
-  function requiredFor(t) { return t.required || (t.maleRequired && state.fields.gender === 'Male'); }
+  function requiredFor(t) { return !t.payment && (t.required || (t.maleRequired && state.fields.gender === 'Male') || (t.idDoc && state.docsLater)); }
   function docsOf(type) { return state.docs.filter(function (d) { return d.type === type; }); }
+  function hasDoc(type) { return docsOf(type).some(function (d) { return d.status !== 'Re-upload requested'; }); }
+  function stillUploading() { return Object.keys(uploading).some(function (k) { return !uploading[k].error; }); }
+  function typeOf(key) { return config.docTypes.filter(function (x) { return x.key === key; })[0]; }
 
   function renderDocuments(card) {
-    var req = config.docTypes.filter(requiredFor);
-    var opt = config.docTypes.filter(function (t) { return !requiredFor(t); });
-    var done = req.filter(function (t) { return docsOf(t.key).some(function (d) { return d.status !== 'Re-upload requested'; }); }).length;
-    card.innerHTML = '<h2>Upload your documents</h2><p class="lead">PDF, JPG or PNG, up to ' + VI.fmtSize(config.limits.maxFileBytes) + ' each. Files go straight to your private Via Italia file. You can also add missing documents later.</p>' +
-      '<div class="row" style="margin-bottom:6px"><b>' + done + ' of ' + req.length + ' required documents uploaded</b></div>' +
-      '<div class="progress" style="margin-bottom:6px"><i style="width:' + Math.round(done / req.length * 100) + '%"></i></div>' +
-      '<div class="up-group-title">Required</div><div class="uploads">' + req.map(upRow).join('') + '</div>' +
-      '<div class="up-group-title">Optional</div><div class="uploads">' + opt.map(upRow).join('') + '</div>' +
-      navHtml('Review application →');
+    // The "later" view (ID only) is for the first submission; afterwards the client sees every document.
+    var later = state.docsLater && state.status === 'Draft';
+    var mode = '<div class="mode-pick" role="radiogroup" aria-label="When will you upload your documents?">' +
+      '<label><input type="radio" name="docsMode" value="now"' + (!later ? ' checked' : '') + '><div><b>Upload my documents now</b><span>Passport, certificates, transcripts, English, CV…</span></div></label>' +
+      '<label><input type="radio" name="docsMode" value="later"' + (later ? ' checked' : '') + '><div><b>I will upload them later</b><span>Upload only the front and back of your national ID now. Add the rest from your account.</span></div></label></div>';
+    var html;
+    if (later) {
+      var ids = config.docTypes.filter(function (t) { return t.idDoc; });
+      var n = ids.filter(function (t) { return hasDoc(t.key); }).length;
+      html = '<div class="row" style="margin-bottom:6px"><b>' + n + ' of ' + ids.length + ' ID sides uploaded</b></div>' +
+        '<div class="progress" style="margin-bottom:6px"><i style="width:' + Math.round(n / ids.length * 100) + '%"></i></div>' +
+        '<div class="up-group-title">Required now</div><div class="uploads">' + ids.map(upRow).join('') + '</div>' +
+        '<div class="callout info" style="margin-top:16px">After you submit, sign in to <a href="account.html">your account</a>' + (state.username ? ' (username <b>' + esc(state.username) + '</b>)' : '') + ' whenever your other documents are ready.</div>';
+    } else {
+      var req = config.docTypes.filter(requiredFor);
+      var opt = config.docTypes.filter(function (t) { return !requiredFor(t) && !t.payment; });
+      var done = req.filter(function (t) { return hasDoc(t.key); }).length;
+      html = '<div class="row" style="margin-bottom:6px"><b>' + done + ' of ' + req.length + ' required documents uploaded</b></div>' +
+        '<div class="progress" style="margin-bottom:6px"><i style="width:' + Math.round(done / req.length * 100) + '%"></i></div>' +
+        '<div class="up-group-title">Required</div><div class="uploads">' + req.map(upRow).join('') + '</div>' +
+        '<div class="up-group-title">Optional</div><div class="uploads">' + opt.map(upRow).join('') + '</div>';
+    }
+    card.innerHTML = '<h2>Your documents</h2><p class="lead">PDF, JPG or PNG, up to ' + VI.fmtSize(config.limits.maxFileBytes) + ' each. Files go straight to your private Via Italia file.</p>' +
+      (state.status === 'Draft' ? mode : '') + html + navHtml('Continue to payment →');
+    card.querySelectorAll('input[name=docsMode]').forEach(function (r) {
+      r.onchange = function () { state.docsLater = r.value === 'later'; saveDraft(); render(); };
+    });
+    bindUploads(card);
+  }
+
+  /* ── Payment ── */
+  function renderPayment(card) {
+    var total = totalDue();
+    var due = Math.max(0, total - (state.paidEgp || 0));
+    var proofs = docsOf('payment');
+    var t = typeOf('payment');
+    card.innerHTML = '<h2>Payment</h2><p class="lead">Pay with InstaPay, then upload the screenshot of the payment confirmation. We check it and contact you on WhatsApp.</p>' +
+      '<div class="pay-box"><div class="muted small">' + (state.paidEgp > 0 ? 'Remaining balance' : 'Amount to pay') + '</div><div class="amount num">' + egp(due) + '</div>' +
+      '<div class="muted small" style="margin-bottom:14px">' + esc(config.services.filter(function (s) { return q().services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(' + ')) + (state.paidEgp > 0 ? ' · total ' + egp(total) + ', confirmed paid ' + egp(state.paidEgp) : '') + '</div>' +
+      '<h3>1. Pay with InstaPay</h3>' +
+      (config.instapayUrl ? '<a class="btn instapay" href="' + esc(config.instapayUrl) + '" target="_blank" rel="noopener">Pay with InstaPay ↗</a><div class="hint" style="margin-top:8px">The InstaPay page opens in a new tab. Come back here after you pay.</div>' : '<p class="muted">Contact Via Italia for the payment details.</p>') +
+      '</div>' +
+      '<div class="pay-box"><h3>2. Upload the payment screenshot</h3>' +
+      '<div class="field" style="max-width:260px;margin:10px 0 12px"><label for="payAmount" class="req">Amount you paid (EGP)</label><input id="payAmount" name="payAmount" type="number" min="1" step="1" inputmode="numeric" value="' + (due || '') + '"></div>' +
+      '<div class="uploads">' + upRow(t) + '</div></div>' +
+      (proofs.length ? '' : '<p class="small muted">You need to upload at least one payment screenshot to submit your application.</p>') +
+      navHtml(state.step === LAST - 1 ? 'Review application →' : 'Continue →');
     bindUploads(card);
   }
 
@@ -368,16 +489,17 @@
     var chip, cls = '';
     if (up && up.error) { chip = '<span class="chip red">Upload failed</span>'; cls = 'bad'; }
     else if (up) chip = '<span class="chip blue">Uploading ' + Math.round(up.p * 100) + '%</span>';
-    else if (!latest) chip = requiredFor(t) ? '<span class="chip gray">Not uploaded</span>' : '';
-    else if (latest.status === 'Approved') { chip = '<span class="chip green">Approved</span>'; cls = 'ok'; }
+    else if (!latest) chip = requiredFor(t) || t.payment ? '<span class="chip gray">Not uploaded</span>' : '';
+    else if (latest.status === 'Approved') { chip = '<span class="chip green">' + (t.payment ? 'Payment confirmed' : 'Approved') + '</span>'; cls = 'ok'; }
+    else if (t.payment && latest.status === 'Pending') { chip = '<span class="chip blue">Waiting for confirmation</span>'; cls = 'ok'; }
     else if (latest.status === 'Re-upload requested') { chip = '<span class="chip amber">Please upload again</span>'; cls = 'bad'; }
     else { chip = '<span class="chip green">Uploaded ✓</span>'; cls = 'ok'; }
     var files = list.map(function (d) {
-      return '<div class="file"><span>📎</span><span class="fname">' + esc(d.fileName) + '</span><span class="muted">' + VI.fmtSize(d.size) + '</span>' +
+      return '<div class="file"><span>📎</span><span class="fname">' + esc(d.fileName) + '</span><span class="muted">' + (t.payment && d.amount ? '<b class="num">' + VI.fmtEGP(d.amount) + '</b> · ' : '') + VI.fmtSize(d.size) + '</span>' +
         (d.status !== 'Approved' ? '<button type="button" class="link-btn small" data-remove="' + d.id + '">Remove</button>' : '') + '</div>' +
         (d.status === 'Re-upload requested' && d.note ? '<div class="note"><b>Note from Via Italia:</b> ' + esc(d.note) + '</div>' : '');
     }).join('');
-    var btnLabel = t.multiple ? (list.length ? 'Add another file' : 'Choose file') : (latest ? 'Replace file' : 'Choose file');
+    var btnLabel = t.payment ? (list.length ? 'Add another screenshot' : 'Choose screenshot') : t.multiple ? (list.length ? 'Add another file' : 'Choose file') : (latest ? 'Replace file' : 'Choose file');
     return '<div class="up-row ' + cls + '" data-type="' + t.key + '">' +
       '<div><div class="name">' + esc(t.name) + ' ' + chip + '</div><div class="hint">' + esc(t.hint || '') + '</div></div>' +
       '<div><label class="btn ' + (latest && !up ? 'ghost' : 'soft') + ' sm" ' + (up && !up.error ? 'aria-disabled="true"' : '') + '>' + btnLabel +
@@ -414,8 +536,8 @@
 
   function refreshRow(type) {
     var row = document.querySelector('.up-row[data-type="' + type + '"]');
-    if (!row || STEPS[state.step].key !== 'documents') return;
-    var t = config.docTypes.filter(function (x) { return x.key === type; })[0];
+    if (!row) return;
+    var t = typeOf(type);
     var tmp = document.createElement('div');
     tmp.innerHTML = upRow(t);
     row.replaceWith(tmp.firstChild);
@@ -423,10 +545,16 @@
   }
 
   async function startUpload(type, file) {
+    var extra = { docType: type };
+    if (typeOf(type).payment) {
+      var amt = Math.round(Number((document.getElementById('payAmount') || {}).value));
+      if (!(amt > 0)) { VI.toast('First enter the amount you paid in EGP.', 'error'); var pa = document.getElementById('payAmount'); if (pa) pa.focus(); return; }
+      extra.amount = amt;
+    }
     uploading[type] = { name: file.name, p: 0 };
     refreshRow(type);
     try {
-      var doc = await VI.uploadFile('upload', file, Object.assign({ docType: type }, state.auth), config.limits, function (p) {
+      var doc = await VI.uploadFile('upload', file, Object.assign(extra, state.auth), config.limits, function (p) {
         uploading[type].p = p;
         var row = document.querySelector('.up-row[data-type="' + type + '"]');
         if (row) {
@@ -449,27 +577,31 @@
   /* ── Review & submit ── */
   function renderReview(card) {
     var qq = q();
-    var missing = config.docTypes.filter(function (t) { return requiredFor(t) && !docsOf(t.key).some(function (d) { return d.status !== 'Re-upload requested'; }); });
-    var stillUploading = Object.keys(uploading).some(function (k) { return !uploading[k].error; });
+    var missing = config.docTypes.filter(function (t) { return requiredFor(t) && !hasDoc(t.key); });
+    var proofs = docsOf('payment');
     function dl(key) {
       return '<dl>' + FIELDS[key].filter(function (f) { return !(f.maleOnly && state.fields.gender !== 'Male'); }).map(function (f) {
         return '<dt>' + esc(f.label) + '</dt><dd>' + (state.fields[f.k] ? esc(state.fields[f.k]) : '<span class="muted">—</span>') + '</dd>';
       }).join('') + '</dl>';
     }
-    function h(title, step) { return '<h3>' + title + ' <button type="button" class="link-btn" data-edit="' + step + '">Edit</button></h3>'; }
+    function h(title, key) { return '<h3>' + title + ' <button type="button" class="link-btn" data-edit="' + stepIndex(key) + '">Edit</button></h3>'; }
+    var docTypes = config.docTypes.filter(function (t) { return !t.payment && (requiredFor(t) || docsOf(t.key).length); });
     card.innerHTML = '<h2>Review &amp; submit</h2><p class="lead">Check your details, then accept the payment policy to send your application.</p>' +
       '<div class="review">' +
-      h('Services', 0) + '<dl><dt>Selected</dt><dd>' + esc(config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (qq.isPackage ? ' <span class="chip green plain">Complete Package</span>' : '') + '</dd>' +
-      '<dt>Total due</dt><dd><b class="num">' + VI.fmtEUR(qq.totalEur) + '</b> <span class="muted num">≈ ' + egp(qq.totalEur) + ' today</span></dd></dl>' +
-      h('Personal details', 1) + dl('personal') + h('Contact', 2) + dl('contact') + h('Academic background', 3) + dl('academic') +
-      h('Documents', 4) + '<dl>' + config.docTypes.filter(function (t) { return requiredFor(t) || docsOf(t.key).length; }).map(function (t) {
+      h('Services', 'services') + '<dl><dt>Selected</dt><dd>' + esc(config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (qq.isPackage ? ' <span class="chip green plain">Complete Package</span>' : '') + '</dd>' +
+      '<dt>Total</dt><dd><b class="num">' + egp(totalDue()) + '</b> <span class="muted num">(' + VI.fmtEUR(qq.totalEur) + ')</span></dd></dl>' +
+      h('Personal details', 'personal') + dl('personal') + h('Contact &amp; account', 'contact') + dl('contact') +
+      '<dl><dt>Username</dt><dd>' + esc(state.username || '—') + '</dd></dl>' +
+      h('Academic background', 'academic') + dl('academic') +
+      h('Documents', 'documents') + '<dl><dt>Upload</dt><dd>' + (state.docsLater ? 'Later, from my account (ID uploaded now)' : 'Now') + '</dd>' + docTypes.map(function (t) {
         var list = docsOf(t.key);
-        return '<dt>' + esc(t.name) + '</dt><dd>' + (list.length ? list.map(function (d) { return esc(d.fileName); }).join(', ') : '<span class="chip amber plain">Missing</span>') + '</dd>';
-      }).join('') + '</dl></div>' +
-      (missing.length ? '<div class="callout warn" style="margin-top:18px"><b>' + missing.length + ' required document' + (missing.length > 1 ? 's are' : ' is') + ' missing:</b> ' + esc(missing.map(function (t) { return t.name; }).join(', ')) + '. You can still submit now and upload them later with your personal link.</div>' : '') +
-      '<div class="callout info" style="margin-top:14px">Payment: ' + VI.fmtEUR(qq.totalEur) + ' EUR' + (rate ? ', or about ' + egp(qq.totalEur) + ' at today\'s rate (1 EUR = ' + VI.fmtRate(rate.effective) + ' EGP incl. ' + rate.feePct + '% conversion fees)' : '') + '. The final EGP amount is fixed on the day you pay. We will contact you with payment details.</div>' +
+        return '<dt>' + esc(t.name) + '</dt><dd>' + (list.length ? list.map(function (d) { return esc(d.fileName); }).join(', ') : '<span class="chip ' + (state.docsLater && !t.idDoc ? 'gray' : 'amber') + ' plain">' + (state.docsLater && !t.idDoc ? 'Later' : 'Missing') + '</span>') + '</dd>';
+      }).join('') + '</dl>' +
+      h('Payment', 'payment') + '<dl><dt>Screenshots</dt><dd>' + (proofs.length ? proofs.map(function (d) { return esc(d.fileName) + (d.amount ? ' · <b class="num">' + egp(d.amount) + '</b>' : ''); }).join('<br>') : '<span class="chip amber plain">Missing</span>') + '</dd></dl></div>' +
+      (missing.length && !state.docsLater ? '<div class="callout warn" style="margin-top:18px"><b>' + missing.length + ' required document' + (missing.length > 1 ? 's are' : ' is') + ' missing:</b> ' + esc(missing.map(function (t) { return t.name; }).join(', ')) + '. You can still submit now and upload them later from your account.</div>' : '') +
+      '<div class="callout info" style="margin-top:14px">We check your InstaPay payment and contact you on WhatsApp.</div>' +
       '<div style="margin-top:18px" data-field="policy"><label class="check"><input type="checkbox" name="policy"' + (state.policy ? ' checked' : '') + '> <span>I have read and accept the Via Italia <button type="button" class="link-btn" id="readPolicy">Payment &amp; Refund Policy</button>, and I confirm that my documents are genuine.</span></label><span class="err" hidden></span></div>' +
-      navHtml(state.status !== 'Draft' ? 'Save changes' : 'Submit application', { disabled: stillUploading });
+      navHtml(state.status !== 'Draft' ? 'Save changes' : 'Submit application', { disabled: stillUploading() });
     card.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { go(+b.getAttribute('data-edit')); }; });
     var cb = card.querySelector('input[name=policy]');
     cb.onchange = function () { state.policy = cb.checked; card.querySelector('[data-field=policy] .err').hidden = true; };
@@ -483,14 +615,13 @@
       e.hidden = false;
       return;
     }
+    if (!hasDoc('payment')) { VI.toast('Please upload the screenshot of your InstaPay payment.', 'error'); return go(stepIndex('payment')); }
     var btn = form.querySelector('[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending…';
     state.busy = true;
     try {
-      var qq = q();
       var res = await VI.api('submit', Object.assign({
-        fields: pick(state.fields), services: state.services, policyAccepted: true,
-        quote: rate ? { rate: rate.effective, egp: qq.totalEur * rate.effective } : null
+        fields: pick(state.fields), services: state.services, policyAccepted: true, docsLater: state.docsLater
       }, state.auth));
       state.submitted = res;
       state.status = res.status;
@@ -506,24 +637,16 @@
 
   function renderDone(card) {
     var res = state.submitted;
-    var link = location.origin + location.pathname + '?resume=' + encodeURIComponent(state.auth.id) + '.' + encodeURIComponent(state.auth.token);
     var missingNames = config.docTypes.filter(function (t) { return res.missing.indexOf(t.key) >= 0; }).map(function (t) { return t.name; });
-    var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I just submitted my application. My reference is ' + res.id + '.') : '';
+    var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I just submitted my application and paid by InstaPay. My reference is ' + res.id + '.') : '';
     card.onsubmit = function (e) { e.preventDefault(); };
     card.innerHTML = '<div class="done-card"><div class="tick">✓</div><h2>Application received</h2>' +
       '<p class="muted">Thank you, ' + esc((state.fields.fullName || '').split(' ')[0]) + '. Your reference is <span class="ref">' + esc(res.id) + '</span>.</p>' +
-      (missingNames.length ? '<div class="callout warn" style="text-align:left;margin:18px 0">Still missing: <b>' + esc(missingNames.join(', ')) + '</b>. Upload them any time with your personal link below.</div>' :
-        '<div class="callout ok" style="text-align:left;margin:18px 0">All required documents are uploaded. An advisor will review your file and contact you on WhatsApp.</div>') +
-      '<div class="field" style="text-align:left;margin-top:8px"><label for="myLink">Your personal application link (keep it private)</label>' +
-      '<div class="row" style="flex-wrap:nowrap"><input id="myLink" type="text" readonly value="' + esc(link) + '"><button type="button" class="btn ghost" id="copyLink">Copy</button></div>' +
-      '<span class="hint">Open it later on this or another device to add or replace documents.</span></div>' +
+      '<div class="callout ok" style="text-align:left;margin:18px 0">We received your payment screenshot. We will check the payment and contact you on WhatsApp.</div>' +
+      (missingNames.length ? '<div class="callout warn" style="text-align:left;margin:18px 0">Still to upload: <b>' + esc(missingNames.join(', ')) + '</b>. Sign in to your account any time to add them.</div>' : '') +
+      '<div class="callout info" style="text-align:left">Your username: <b>' + esc(res.username || state.username) + '</b>. Sign in at <a href="account.html">My account</a> with your password to upload documents and follow your application.</div>' +
       '<div class="row" style="justify-content:center;margin-top:22px">' + (wa ? '<a class="btn wa" target="_blank" rel="noopener" href="' + esc(wa) + '">Message us on WhatsApp</a>' : '') +
-      '<a class="btn ghost" href="apply.html">Back to my application</a><a class="btn ghost" href="index.html">Home</a></div></div>';
-    card.querySelector('#copyLink').onclick = function () {
-      var inp = card.querySelector('#myLink');
-      inp.select();
-      (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject()).then(function () { VI.toast('Link copied.', 'ok'); }, function () { document.execCommand('copy'); VI.toast('Link copied.', 'ok'); });
-    };
+      '<a class="btn primary" href="apply.html">Go to my application</a><a class="btn ghost" href="index.html">Home</a></div></div>';
   }
 
   render();

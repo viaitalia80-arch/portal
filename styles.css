@@ -430,3 +430,25 @@ table.data .who span { font-size: .82rem; color: var(--muted); }
   table.data.cards .who span { word-break: break-all; }
 }
 .section, .hero { scroll-margin-top: 72px; }
+
+/* ── v2: fixed EGP prices, InstaPay, accounts ── */
+.pay-steps { list-style: none; counter-reset: ps; padding: 0; margin: 14px 0 0; display: grid; gap: 14px; }
+.pay-steps li { counter-increment: ps; display: grid; grid-template-columns: 30px 1fr; column-gap: 12px; font-size: .93rem; }
+.pay-steps li::before { content: counter(ps); grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; background: var(--green-2); color: var(--green); font-weight: 700; display: grid; place-items: center; }
+.pay-steps li span { color: var(--muted); }
+.price-card .egp { font-size: 1.15rem; color: var(--green); font-weight: 700; }
+.package .egp { color: #fff; }
+.mode-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 18px; }
+.mode-pick label { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; background: #fff; }
+.mode-pick label:has(input:checked) { border-color: var(--green); background: #f3f8f5; box-shadow: 0 0 0 3px rgba(12, 90, 57, .08); }
+.mode-pick input { margin-top: 3px; accent-color: var(--green); }
+.mode-pick b { display: block; }
+.mode-pick span { font-size: .88rem; color: var(--muted); }
+.pay-box { border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; background: #fbfcfb; }
+.pay-box .amount { font-family: var(--display); font-size: 2rem; font-weight: 600; color: var(--green); }
+.pay-box h3 { margin: 0 0 6px; font-size: 1rem; }
+.btn.instapay { background: #4b2a85; color: #fff; border-color: #4b2a85; }
+.btn.instapay:hover { background: #3c2169; }
+.acct-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: .88rem; color: var(--muted); margin-bottom: 12px; }
+.acct-bar b { color: var(--ink); }
+@media (max-width: 640px) { .mode-pick { grid-template-columns: 1fr; } }

@@ -1,4 +1,4 @@
-/* Via Italia – shared helpers for every page (API client, exchange rate, formatting, UI). */
+/* Via Italia – shared helpers for every page (API client, prices, formatting, UI). */
 (function () {
   'use strict';
   var CFG = window.VI_CONFIG || {};
@@ -52,7 +52,9 @@
     if (DEMO) {
       var be = await demoBackend();
       await wait(action === 'upload' || action === 'adminReceipt' ? 180 : 120);
-      return be.call(action, payload);
+      var out = be.call(action, payload);
+      if (/Login$/.test(action)) be.env.flush(); // the page may navigate right after signing in
+      return out;
     }
     var res;
     try {
@@ -75,7 +77,7 @@
 
   function resetDemo() {
     try { localStorage.removeItem(DEMO_KEY); } catch (e) { /* ignore */ }
-    try { sessionStorage.clear(); localStorage.removeItem('vi-application'); localStorage.removeItem('vi-application-draft'); } catch (e) { /* ignore */ }
+    try { sessionStorage.clear(); localStorage.removeItem('vi-application'); localStorage.removeItem('vi-application-draft'); localStorage.removeItem('vi-client'); } catch (e) { /* ignore */ }
     location.reload();
   }
 
@@ -117,52 +119,19 @@
     return result;
   }
 
-  /* ── Exchange rate ── */
-  var ratePromise = null;
-  function getRate(config) {
-    if (ratePromise) return ratePromise;
-    ratePromise = (async function () {
-      var fee = Number(config.feePct) || 0;
-      var manual = { base: Number(config.fallbackRate), source: 'manual', updatedAt: config.rateUpdatedAt || '' };
-      var picked = manual;
-      if (config.rateMode !== 'manual') {
-        try {
-          var cached = JSON.parse(sessionStorage.getItem('vi-rate') || 'null');
-          if (cached && Date.now() - cached.at < 3600 * 1000) picked = cached.rate;
-          else {
-            var ctrl = new AbortController();
-            var t = setTimeout(function () { ctrl.abort(); }, 6000);
-            var r = await fetch(CFG.RATE_API, { signal: ctrl.signal, credentials: 'omit' });
-            clearTimeout(t);
-            var j = await r.json();
-            var egp = j && j.rates && Number(j.rates.EGP);
-            if (egp > 1) {
-              picked = { base: egp, source: 'live', updatedAt: j.time_last_update_utc ? new Date(j.time_last_update_utc).toISOString() : new Date().toISOString() };
-              try { sessionStorage.setItem('vi-rate', JSON.stringify({ at: Date.now(), rate: picked })); } catch (e) { /* ignore */ }
-            } else picked = Object.assign({}, manual, { source: 'fallback' });
-          }
-        } catch (err) {
-          picked = Object.assign({}, manual, { source: 'fallback' });
-        }
-      }
-      return {
-        base: picked.base,
-        feePct: fee,
-        effective: picked.base * (1 + fee / 100),
-        source: picked.source,
-        updatedAt: picked.updatedAt
-      };
-    })();
-    return ratePromise;
-  }
-
+  /* ── Prices (fixed EUR and EGP list prices from Admin → Settings) ── */
   function quote(services, config) {
-    var p = config.prices;
+    var p = config.prices, e = config.pricesEgp;
     var keys = config.services.map(function (s) { return s.key; });
     var list = keys.filter(function (k) { return services.indexOf(k) >= 0; });
-    var separate = list.reduce(function (s, k) { return s + p[k]; }, 0);
+    var sum = function (prices) { return list.reduce(function (s, k) { return s + prices[k]; }, 0); };
     var isPackage = list.length === keys.length;
-    return { services: list, isPackage: isPackage, separateEur: separate, totalEur: isPackage ? p.package : separate, saving: isPackage ? separate - p.package : 0 };
+    var separate = sum(p), separateEgp = sum(e);
+    return {
+      services: list, isPackage: isPackage,
+      separateEur: separate, totalEur: isPackage ? p.package : separate, saving: isPackage ? separate - p.package : 0,
+      separateEgp: separateEgp, totalEgp: isPackage ? e.package : separateEgp, savingEgp: isPackage ? separateEgp - e.package : 0
+    };
   }
 
   /* ── Formatting ── */
@@ -260,16 +229,11 @@
     document.body.prepend(b);
   }
 
-  function rateLabel(rate) {
-    var src = rate.source === 'live' ? 'Live rate' : rate.source === 'fallback' ? 'Official rate (live rate unavailable)' : 'Official rate';
-    return src + (rate.updatedAt ? ' · updated ' + fmtDate(rate.updatedAt, true) : '');
-  }
-
   window.VI = {
-    DEMO: DEMO, api: api, uploadFile: uploadFile, getRate: getRate, quote: quote,
+    DEMO: DEMO, api: api, uploadFile: uploadFile, quote: quote,
     fmtEUR: fmtEUR, fmtEGP: fmtEGP, fmtRate: fmtRate, fmtDate: fmtDate, fmtAgo: fmtAgo, fmtSize: fmtSize,
     esc: esc, today: today, waLink: waLink, toast: toast, modal: modal, showPolicy: showPolicy,
-    demoBanner: demoBanner, rateLabel: rateLabel, resetDemo: resetDemo, blobToBase64: blobToBase64,
+    demoBanner: demoBanner, resetDemo: resetDemo, blobToBase64: blobToBase64,
     config: function () { return api('config'); }
   };
 })();

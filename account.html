@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Via Italia – My account</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="tricolor"></div>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Study &amp; visa consulting</small></span></a>
+    <nav class="site-nav">
+      <a href="index.html#services">Services &amp; prices</a>
+      <a class="btn primary sm" href="apply.html">Start application</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="login-wrap" style="min-height:auto;padding:48px 0">
+    <form class="card login-card" id="loginForm" novalidate>
+      <h1 style="font-size:1.5rem">Sign in to your account</h1>
+      <p class="muted small">Upload your documents and payment screenshots, and follow your application.</p>
+      <div id="msg"></div>
+      <div class="stack">
+        <div class="field"><label for="un">Username or email</label><input id="un" name="username" autocomplete="username" autocapitalize="none" required></div>
+        <div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" required></div>
+        <button class="btn primary block lg" type="submit">Sign in</button>
+      </div>
+      <p class="small" style="margin-top:18px">New client? <a href="apply.html">Start your application</a> and create your account there.</p>
+      <p class="small muted" id="forgot">Forgot your password? Contact Via Italia and we will send you a new one.</p>
+    </form>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  'use strict';
+  VI.demoBanner();
+  var LS_AUTH = 'vi-application';
+  var params = new URLSearchParams(location.search);
+  var form = document.getElementById('loginForm');
+  if (params.get('expired')) document.getElementById('msg').innerHTML = '<div class="callout warn" style="margin-bottom:14px">Your session ended. Please sign in again.</div>';
+
+  VI.config().then(function (config) {
+    if (config.whatsappNumber) {
+      document.getElementById('forgot').innerHTML = 'Forgot your password? <a target="_blank" rel="noopener" href="' +
+        VI.esc(VI.waLink(config.whatsappNumber, 'Hello Via Italia, I forgot the password of my application account.')) + '">Message us on WhatsApp</a> and we will send you a new one.';
+    }
+  }).catch(function () { /* the login still works */ });
+
+  form.onsubmit = async function (e) {
+    e.preventDefault();
+    if (!form.username.value.trim() || !form.password.value) return VI.toast('Enter your username and password.', 'error');
+    var btn = form.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = 'Signing in…';
+    try {
+      var res = await VI.api('clientLogin', { username: form.username.value, password: form.password.value });
+      try {
+        localStorage.setItem(LS_AUTH, JSON.stringify({ id: res.id, csession: res.csession }));
+        localStorage.removeItem('vi-application-draft');
+      } catch (x) { /* private mode */ }
+      location.href = 'apply.html';
+    } catch (err) {
+      VI.toast(err.message, 'error');
+      btn.disabled = false; btn.textContent = 'Sign in';
+    }
+  };
+  form.username.focus();
+})();
+</script>
+</body>
+</html>

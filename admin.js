@@ -5,7 +5,7 @@
   var app = document.getElementById('app');
   var SKEY = 'vi-admin-session';
 
-  var S = { auth: null, config: null, rate: null, list: null, meta: null, bundle: null, filters: { q: '', status: '', pay: '', svc: '', sort: 'updated' } };
+  var S = { auth: null, config: null, list: null, meta: null, bundle: null, filters: { q: '', status: '', pay: '', svc: '', sort: 'updated' } };
   try { S.auth = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch (e) { S.auth = null; }
 
   var STATUS_COLOR = {
@@ -102,7 +102,7 @@
       '<a class="side-link" href="index.html" target="_blank" rel="noopener">↗ View website</a>' +
       '<div class="side-foot">Signed in as<b>' + esc(S.auth.name || S.auth.username) + '</b><button class="link-btn small" id="signOut" style="color:#cfe5d7">Sign out</button></div>' +
       '</aside>' +
-      '<div class="admin-main"><div class="admin-top"><button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button><h1 id="pageTitle"></h1><span class="spacer"></span><span class="chip plain blue num" id="ratePill">Rate…</span></div>' +
+      '<div class="admin-main"><div class="admin-top"><button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button><h1 id="pageTitle"></h1><span class="spacer"></span></div>' +
       '<div class="admin-content" id="view"></div></div></div>';
     VI.demoBanner();
     document.getElementById('signOut').onclick = function () { signOut(false); };
@@ -120,11 +120,6 @@
     shell();
     try {
       S.config = await VI.api('config');
-      VI.getRate(S.config).then(function (r) {
-        S.rate = r;
-        var pill = document.getElementById('ratePill');
-        if (pill) { pill.textContent = '1 EUR = ' + VI.fmtRate(r.effective) + ' EGP (' + (r.source === 'live' ? 'live' : 'official') + ' + ' + r.feePct + '%)'; pill.title = VI.rateLabel(r); }
-      });
     } catch (e) { VI.toast(e.message, 'error'); }
     route();
   }
@@ -154,23 +149,24 @@
   async function showClients() {
     setTitle('Clients', 'clients');
     var view = document.getElementById('view');
-    view.innerHTML = '<div class="kpis">' + '<div class="card kpi skeleton" style="height:76px"></div>'.repeat(5) + '</div><div class="card skeleton" style="height:400px"></div>';
+    view.innerHTML = '<div class="kpis">' + '<div class="card kpi skeleton" style="height:76px"></div>'.repeat(6) + '</div><div class="card skeleton" style="height:400px"></div>';
     try { await loadList(true); } catch (e) { view.innerHTML = '<div class="card card-pad">' + esc(e.message) + '</div>'; return; }
     var list = S.list;
     var active = list.filter(function (c) { return c.status !== 'Draft' && c.status !== 'Withdrawn'; });
-    var outstanding = active.reduce(function (s, c) { return s + Math.max(0, c.totalEur - c.paidEur); }, 0);
+    var outstanding = active.reduce(function (s, c) { return s + Math.max(0, c.totalEgp - c.paidEgp); }, 0);
     var kpi = function (v, l, f) { return '<button class="card kpi" data-kpi=\'' + JSON.stringify(f) + '\'><div class="v num">' + v + '</div><div class="l">' + l + '</div></button>'; };
     var F = S.filters;
     view.innerHTML = '<div class="kpis">' +
       kpi(list.filter(function (c) { return c.status !== 'Draft'; }).length, 'Applications', { status: '' }) +
       kpi(list.filter(function (c) { return c.status === 'Pending Review'; }).length, 'Pending review', { status: 'Pending Review' }) +
       kpi(list.filter(function (c) { return c.status === 'Documents Missing'; }).length, 'Documents missing', { status: 'Documents Missing' }) +
+      kpi(list.filter(function (c) { return c.proofs.toCheck > 0; }).length, 'Payments to confirm', { pay: 'proof' }) +
       kpi(list.filter(function (c) { return c.paymentStatus === 'Paid in Full'; }).length, 'Paid in full', { pay: 'Paid in Full' }) +
-      kpi(VI.fmtEUR(Math.round(outstanding)), 'Outstanding balance', { pay: 'open' }) +
+      kpi(VI.fmtEGP(outstanding), 'Outstanding balance', { pay: 'open' }) +
       '</div><div class="card"><div class="filters">' +
       '<div class="search"><label class="sr-only" for="fq">Search clients</label><input type="search" id="fq" placeholder="Search name, email, phone or VI-number" value="' + esc(F.q) + '"></div>' +
       '<select id="fs" aria-label="Status"><option value="">All statuses</option>' + S.meta.statuses.map(function (s) { return '<option' + (F.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
-      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option></select>' +
+      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option><option value="proof"' + (F.pay === 'proof' ? ' selected' : '') + '>InstaPay screenshot to confirm</option></select>' +
       '<select id="fv" aria-label="Service"><option value="">All services</option><option value="package"' + (F.svc === 'package' ? ' selected' : '') + '>Complete Package</option>' + S.config.services.map(function (s) { return '<option value="' + s.key + '"' + (F.svc === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
       '<select id="fo" aria-label="Sort"><option value="updated">Recently updated</option><option value="created"' + (F.sort === 'created' ? ' selected' : '') + '>Newest first</option><option value="name"' + (F.sort === 'name' ? ' selected' : '') + '>Name A–Z</option><option value="balance"' + (F.sort === 'balance' ? ' selected' : '') + '>Highest balance</option></select>' +
       '</div><div class="table-wrap"><table class="data cards"><thead><tr><th>Client</th><th>Service</th><th>Application</th><th>Payment</th><th>Documents</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>' +
@@ -192,11 +188,13 @@
     var rows = S.list.filter(function (c) {
       if (F.status && c.status !== F.status) return false;
       if (!F.status && c.status === 'Draft' && !q) return false;
-      if (F.pay === 'open' ? !(c.totalEur - c.paidEur > 0.5 && c.status !== 'Draft') : (F.pay && c.paymentStatus !== F.pay)) return false;
+      if (F.pay === 'open') { if (!(c.totalEgp - c.paidEgp > 1 && c.status !== 'Draft')) return false; }
+      else if (F.pay === 'proof') { if (!c.proofs.toCheck) return false; }
+      else if (F.pay && c.paymentStatus !== F.pay) return false;
       if (F.svc === 'package' && c.package !== 'complete') return false;
       if (F.svc && F.svc !== 'package' && (c.services.indexOf(F.svc) < 0 || c.package === 'complete')) return false;
       if (q) {
-        var hay = norm([c.fullName, c.email, c.id, c.city].join(' '));
+        var hay = norm([c.fullName, c.email, c.id, c.city, c.username].join(' '));
         if (hay.indexOf(q) < 0 && !(digits.length >= 4 && String(c.whatsapp).indexOf(digits.replace(/^0/, '')) >= 0)) return false;
       }
       return true;
@@ -205,14 +203,15 @@
       updated: function (a, b) { return a.updated < b.updated ? 1 : -1; },
       created: function (a, b) { return a.created < b.created ? 1 : -1; },
       name: function (a, b) { return a.fullName.localeCompare(b.fullName); },
-      balance: function (a, b) { return (b.totalEur - b.paidEur) - (a.totalEur - a.paidEur); }
+      balance: function (a, b) { return (b.totalEgp - b.paidEgp) - (a.totalEgp - a.paidEgp); }
     };
     rows.sort(sorters[F.sort] || sorters.updated);
     var tb = document.getElementById('rows');
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="6"><div class="empty">No clients match these filters.</div></td></tr>'; }
     else tb.innerHTML = rows.map(function (c) {
-      var bal = Math.max(0, c.totalEur - c.paidEur);
+      var bal = Math.max(0, c.totalEgp - c.paidEgp);
       var docs = c.status === 'Draft' ? '<span class="muted small">Not submitted</span>' :
+        (c.docsLater && c.docs.missing ? '<span class="chip gray plain">Uploading later</span> ' : '') +
         (c.docs.missing ? '<span class="chip amber plain">' + c.docs.missing + ' missing</span> ' : '') +
         (c.docs.pending ? '<span class="chip blue plain">' + c.docs.pending + ' to review</span>' : '') +
         (!c.docs.missing && !c.docs.pending ? '<span class="chip green plain">Complete</span>' : '');
@@ -220,7 +219,8 @@
         '<td class="who"><b>' + esc(c.fullName) + (c.duplicateOf ? ' <span class="chip plain amber" title="Same email or WhatsApp as ' + esc(c.duplicateOf) + '">Possible duplicate</span>' : '') + '</b><span>' + esc(c.id) + ' · ' + esc(c.email) + '</span></td>' +
         '<td data-hide-sm>' + esc(svcNames(c.services)) + '</td>' +
         '<td>' + chip(c.status, STATUS_COLOR[c.status]) + '</td>' +
-        '<td>' + chip(c.paymentStatus, PAY_COLOR[c.paymentStatus]) + (bal > 0.5 && c.paymentStatus !== 'Unpaid' ? '<div class="tiny muted num" style="margin-top:3px">' + VI.fmtEUR(bal) + ' left</div>' : '') + '</td>' +
+        '<td>' + chip(c.paymentStatus, PAY_COLOR[c.paymentStatus]) + (c.proofs.toCheck ? ' <span class="chip blue plain">Screenshot to confirm</span>' : '') +
+        (bal > 1 && c.paymentStatus !== 'Unpaid' ? '<div class="tiny muted num" style="margin-top:3px">' + VI.fmtEGP(bal) + ' left</div>' : '') + '</td>' +
         '<td data-hide-sm>' + docs + '</td>' +
         '<td data-hide-sm class="muted small nowrap">' + VI.fmtAgo(c.updated) + '</td></tr>';
     }).join('');
@@ -250,8 +250,9 @@
     setTitle(c.fullName || c.id, 'clients');
     var view = document.getElementById('view');
     var activeDocs = b.docs.filter(function (d) { return d.status !== 'Replaced' && d.status !== 'Removed'; });
-    var toReview = activeDocs.filter(function (d) { return d.status === 'Pending'; }).length;
-    var bal = Math.max(0, c.totalEur - c.paidEur);
+    var toReview = activeDocs.filter(function (d) { return d.status === 'Pending' && d.type !== 'payment'; }).length;
+    var proofsToCheck = activeDocs.filter(function (d) { return d.status === 'Pending' && d.type === 'payment'; }).length;
+    var bal = Math.max(0, c.totalEgp - c.paidEgp);
     var wa = c.whatsapp ? VI.waLink(c.whatsapp, 'Hello ' + (c.fullName || '').split(' ')[0] + ', this is Via Italia about your application ' + c.id + '.') : '';
     view.innerHTML = '<a href="#clients" class="small" style="display:inline-block;margin-bottom:12px">← All clients</a>' +
       '<div class="card profile-head"><div>' +
@@ -259,7 +260,8 @@
       '<div class="meta"><span class="ref">' + esc(c.id) + '</span><span>' + esc(svcNames(c.services)) + '</span>' +
       (c.dateOfBirth ? '<span>' + age(c.dateOfBirth) + ' yrs · ' + esc(c.gender) + '</span>' : '') + (c.city ? '<span>' + esc(c.city) + '</span>' : '') +
       '<span>Applied ' + VI.fmtDate(c.submittedAt || c.created) + '</span></div>' +
-      '<div class="row" style="margin-top:12px">' + chip(c.status, STATUS_COLOR[c.status]) + chip(c.paymentStatus + (bal > 0.5 ? ' · ' + VI.fmtEUR(bal) + ' left' : ''), PAY_COLOR[c.paymentStatus]) +
+      '<div class="row" style="margin-top:12px">' + chip(c.status, STATUS_COLOR[c.status]) + chip(c.paymentStatus + (bal > 1 ? ' · ' + VI.fmtEGP(bal) + ' left' : ''), PAY_COLOR[c.paymentStatus]) +
+      (proofsToCheck ? '<a href="#client/' + esc(c.id) + '/payments" class="chip blue">' + proofsToCheck + ' InstaPay screenshot' + (proofsToCheck > 1 ? 's' : '') + ' to confirm</a>' : '') +
       (b.missing.length ? chip(b.missing.length + ' required document' + (b.missing.length > 1 ? 's' : '') + ' missing', 'amber') : '') +
       (b.duplicates.length ? '<span class="chip amber plain">Possible duplicate of ' + b.duplicates.map(function (d) { return '<a href="#client/' + esc(d.id) + '">' + esc(d.id) + '</a>'; }).join(', ') + '</span>' : '') + '</div>' +
       '</div><div class="side">' +
@@ -267,7 +269,7 @@
       '<div class="row">' + (wa ? '<a class="btn wa sm" target="_blank" rel="noopener" href="' + esc(wa) + '">WhatsApp</a>' : '') +
       '<a class="btn ghost sm" href="mailto:' + esc(c.email) + '">Email</a><button class="btn ghost sm" id="linkBtn">Upload link</button></div></div></div>' +
       '<div class="tabs" role="tablist">' +
-      [['overview', 'Overview', ''], ['documents', 'Documents', toReview ? '<span class="c warn">' + toReview + '</span>' : (b.missing.length ? '<span class="c warn">!</span>' : '')], ['payments', 'Payments', '<span class="c">' + b.payments.length + '</span>'], ['notes', 'Notes', '<span class="c">' + b.notes.length + '</span>']]
+      [['overview', 'Overview', ''], ['documents', 'Documents', toReview ? '<span class="c warn">' + toReview + '</span>' : (b.missing.length ? '<span class="c warn">!</span>' : '')], ['payments', 'Payments', proofsToCheck ? '<span class="c warn">' + proofsToCheck + '</span>' : '<span class="c">' + b.payments.length + '</span>'], ['notes', 'Notes', '<span class="c">' + b.notes.length + '</span>']]
         .map(function (t) { return '<button role="tab" data-tab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + t[2] + '</button>'; }).join('') +
       '</div><div id="tabBody"></div>';
     view.querySelectorAll('[data-tab]').forEach(function (t) {
@@ -299,17 +301,40 @@
       '<div class="card"><div class="card-head"><h3>Personal &amp; contact</h3><span class="spacer"></span><button class="btn ghost sm" data-edit="personal">Edit</button></div>' + kv(GROUPS.personal) + '</div>' +
       '<div class="card"><div class="card-head"><h3>Application</h3><span class="spacer"></span><button class="btn ghost sm" id="editSvc">Edit services</button></div><dl class="kv">' +
       '<dt>Services</dt><dd>' + esc(S.config.services.filter(function (s) { return c.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (c.package ? ' ' + chip('Complete Package', 'green') : '') + '</dd>' +
-      '<dt>Total fee</dt><dd class="num"><b>' + VI.fmtEUR(c.totalEur) + '</b>' + (Math.abs(q.totalEur - c.totalEur) > 0.5 ? ' <span class="muted small">(list price ' + VI.fmtEUR(q.totalEur) + ')</span>' : '') + '</dd>' +
-      '<dt>Quoted to client</dt><dd class="num">' + (c.quoteRate ? '1 EUR = ' + VI.fmtRate(c.quoteRate) + ' EGP · ' + VI.fmtEGP(c.quoteEgp) : '<span class="muted">—</span>') + '</dd>' +
+      '<dt>Total fee</dt><dd class="num"><b>' + VI.fmtEGP(c.totalEgp) + '</b> <span class="muted small">(' + VI.fmtEUR(q.totalEur) + ')</span>' + (Math.abs(q.totalEgp - c.totalEgp) > 1 ? ' <span class="muted small">· list price ' + VI.fmtEGP(q.totalEgp) + '</span>' : '') + '</dd>' +
+      '<dt>Paid (confirmed)</dt><dd class="num">' + VI.fmtEGP(c.paidEgp) + ' · ' + esc(c.paymentStatus) + '</dd>' +
+      '<dt>Documents</dt><dd>' + (c.docsLater === 'yes' ? 'Uploading later from their account (ID front &amp; back required now)' : 'Uploaded with the application') + '</dd>' +
       '<dt>Policy accepted</dt><dd>' + (c.policyAcceptedAt ? VI.fmtDate(c.policyAcceptedAt, true) : '<span class="chip amber plain">Not yet</span>') + '</dd>' +
       '<dt>Created</dt><dd>' + VI.fmtDate(c.created, true) + ' · ' + esc(c.source || '') + '</dd>' +
       '<dt>Last update</dt><dd>' + VI.fmtDate(c.updated, true) + '</dd></dl></div>' +
+      '<div class="card"><div class="card-head"><h3>Client account</h3><span class="spacer"></span><button class="btn ghost sm" id="resetPw">' + (c.hasAccount ? 'Reset password' : 'Create login') + '</button></div><dl class="kv">' +
+      '<dt>Username</dt><dd>' + (c.username ? '<b>' + esc(c.username) + '</b>' : '<span class="muted">No account yet</span>') + '</dd>' +
+      '<dt>Sign-in page</dt><dd><a href="account.html" target="_blank" rel="noopener">account.html</a></dd></dl></div>' +
       '</div><div class="stack"><div class="card"><div class="card-head"><h3>Academic background &amp; goals</h3><span class="spacer"></span><button class="btn ghost sm" data-edit="academic">Edit</button></div>' + kv(GROUPS.academic) + '</div>' +
       '<div class="card"><div class="card-head"><h3>Latest notes</h3><span class="spacer"></span><a class="small" href="#client/' + esc(c.id) + '/notes">All notes</a></div>' +
       (S.bundle.notes.slice(0, 3).map(noteHtml).join('') || '<div class="empty small">No notes yet.</div>') + '</div></div></div>';
     body.querySelectorAll('[data-edit]').forEach(function (btn) { btn.onclick = function () { editFields(btn.getAttribute('data-edit')); }; });
     bindNoteDelete(body);
     document.getElementById('editSvc').onclick = editServices;
+    document.getElementById('resetPw').onclick = resetClientPassword;
+  }
+
+  function resetClientPassword() {
+    var c = S.bundle.client;
+    if (!confirm((c.hasAccount ? 'Create a new temporary password for ' : 'Create a login for ') + c.fullName + '? Their old password stops working.')) return;
+    call('adminClientPassword', { clientId: c.id }).then(async function (r) {
+      var base = location.href.replace(/admin\.html.*$/, '');
+      var text = 'Hello ' + (c.fullName || '').split(' ')[0] + ', here are your Via Italia account details.\nSign in: ' + base + 'account.html\nUsername: ' + r.username + '\nTemporary password: ' + r.password;
+      var body = document.createElement('div');
+      body.className = 'stack';
+      body.innerHTML = '<p>Send these details to the client. The password is shown only once.</p>' +
+        '<dl class="kv"><dt>Username</dt><dd><b>' + esc(r.username) + '</b></dd><dt>Password</dt><dd><code>' + esc(r.password) + '</code></dd></dl>' +
+        '<div class="row">' + (c.whatsapp ? '<a class="btn wa" target="_blank" rel="noopener" href="' + esc(VI.waLink(c.whatsapp, text)) + '">Send on WhatsApp</a>' : '') +
+        '<button class="btn ghost" type="button" id="cpw">Copy message</button></div>';
+      VI.modal({ title: 'New login for ' + c.fullName, body: body });
+      body.querySelector('#cpw').onclick = function () { navigator.clipboard.writeText(text).then(function () { VI.toast('Copied.', 'ok'); }); };
+      S.bundle = await call('adminGet', { clientId: c.id });
+    }).catch(function (err) { VI.toast(err.message, 'error'); });
   }
 
   function editFields(group) {
@@ -347,9 +372,9 @@
     var form = document.createElement('div');
     form.className = 'stack';
     form.innerHTML = '<div class="svc-pick">' + S.config.services.map(function (s) {
-      return '<label class="svc-option"><input type="checkbox" value="' + s.key + '"' + (c.services.indexOf(s.key) >= 0 ? ' checked' : '') + '><span class="t">' + esc(s.name) + '</span><span class="p num">' + VI.fmtEUR(S.config.prices[s.key]) + '</span></label>';
+      return '<label class="svc-option"><input type="checkbox" value="' + s.key + '"' + (c.services.indexOf(s.key) >= 0 ? ' checked' : '') + '><span class="t">' + esc(s.name) + '</span><span class="p num">' + VI.fmtEGP(S.config.pricesEgp[s.key]) + '</span></label>';
     }).join('') + '</div>' +
-      '<div class="field"><label for="tf">Total fee (EUR)</label><input id="tf" type="number" min="0" step="1" value="' + c.totalEur + '"><span class="hint" id="tfHint"></span></div>';
+      '<div class="field"><label for="tf">Total fee (EGP)</label><input id="tf" type="number" min="0" step="1" value="' + c.totalEgp + '"><span class="hint" id="tfHint"></span></div>';
     var foot = document.createElement('div');
     foot.className = 'row-end';
     foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-s>Save</button>';
@@ -358,15 +383,15 @@
     function sel() { return Array.prototype.map.call(form.querySelectorAll('input[type=checkbox]:checked'), function (x) { return x.value; }); }
     function hint() {
       var q = VI.quote(sel(), S.config);
-      form.querySelector('#tfHint').innerHTML = 'List price for this selection: <b>' + VI.fmtEUR(q.totalEur) + '</b>' + (q.isPackage ? ' (Complete Package)' : '') + ' · <button type="button" class="link-btn small" id="useList">Use list price</button>. Set a different amount for a discount.';
-      form.querySelector('#useList').onclick = function () { tf.value = q.totalEur; };
+      form.querySelector('#tfHint').innerHTML = 'List price for this selection: <b>' + VI.fmtEGP(q.totalEgp) + '</b>' + (q.isPackage ? ' (Complete Package)' : '') + ' · <button type="button" class="link-btn small" id="useList">Use list price</button>. Set a different amount for a discount.';
+      form.querySelector('#useList').onclick = function () { tf.value = q.totalEgp; };
     }
     form.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.onchange = hint; });
     hint();
     foot.querySelector('[data-x]').onclick = function () { d.close(); };
     foot.querySelector('[data-s]').onclick = async function () {
       if (!sel().length) return VI.toast('Choose at least one service.', 'error');
-      try { S.bundle = await call('adminUpdate', { clientId: c.id, patch: { services: sel(), totalEur: tf.value } }); S.list = null; VI.toast('Saved.', 'ok'); d.close(); renderClient('overview'); }
+      try { S.bundle = await call('adminUpdate', { clientId: c.id, patch: { services: sel(), totalEgp: tf.value } }); S.list = null; VI.toast('Saved.', 'ok'); d.close(); renderClient('overview'); }
       catch (err) { VI.toast(err.message, 'error'); }
     };
   }
@@ -412,10 +437,11 @@
     var html = '<div class="card">';
     var shown = 0;
     types.forEach(function (t) {
+      if (t.payment) return;
       var all = b.docs.filter(function (d) { return d.type === t.key; });
       var active = all.filter(function (d) { return d.status !== 'Replaced' && d.status !== 'Removed'; });
       var old = all.filter(function (d) { return d.status === 'Replaced'; });
-      var required = t.required || (t.maleRequired && c.gender === 'Male');
+      var required = t.required || (t.maleRequired && c.gender === 'Male') || (t.idDoc && c.docsLater === 'yes');
       if (!active.length && !required && !old.length) return;
       shown++;
       if (!active.length) {
@@ -435,7 +461,8 @@
       });
     });
     html += (shown ? '' : '<div class="empty">No documents yet.</div>') + '</div>';
-    body.innerHTML = '<div class="row" style="margin-bottom:12px"><span class="muted small">' + b.docs.filter(function (d) { return d.status !== 'Replaced' && d.status !== 'Removed'; }).length + ' files · notes save automatically</span><span class="spacer"></span>' +
+    body.innerHTML = (c.docsLater === 'yes' ? '<div class="callout info" style="margin-bottom:12px">This client chose to upload their documents later from their account.</div>' : '') +
+      '<div class="row" style="margin-bottom:12px"><span class="muted small">' + b.docs.filter(function (d) { return d.type !== 'payment' && d.status !== 'Replaced' && d.status !== 'Removed'; }).length + ' files · notes save automatically</span><span class="spacer"></span>' +
       (b.missing.length ? '<button class="btn soft sm" id="askMissing">Send upload link for missing documents</button>' : '') + '</div>' + html;
     var ask = document.getElementById('askMissing');
     if (ask) ask.onclick = function () { askFor(b.missing); };
@@ -537,34 +564,60 @@
   /* Payments */
   function tabPayments(body) {
     var b = S.bundle, c = b.client;
-    var bal = c.totalEur - c.paidEur;
-    var pct = c.totalEur ? Math.min(100, c.paidEur / c.totalEur * 100) : 0;
+    var bal = c.totalEgp - c.paidEgp;
+    var pct = c.totalEgp ? Math.min(100, c.paidEgp / c.totalEgp * 100) : 0;
+    var proofs = b.docs.filter(function (d) { return d.type === 'payment' && d.status !== 'Replaced' && d.status !== 'Removed'; });
+    var PROOF = { 'Pending': ['To confirm', 'blue'], 'Approved': ['Confirmed', 'green'], 'Re-upload requested': ['Not received', 'red'] };
     body.innerHTML = '<div class="ledger-tiles">' +
-      '<div class="card"><div class="s">Total fee</div><div class="v num">' + VI.fmtEUR(c.totalEur) + '</div><div class="s">' + esc(svcNames(c.services)) + ' · <button class="link-btn tiny" id="editFee">change</button></div></div>' +
-      '<div class="card"><div class="s">Paid so far (EUR value)</div><div class="v num" style="color:var(--green)">' + VI.fmtEUR(c.paidEur) + '</div><div class="s">' + b.payments.length + ' payment' + (b.payments.length === 1 ? '' : 's') + '</div></div>' +
-      '<div class="card"><div class="s">Remaining balance</div><div class="v num" style="color:' + (bal > 0.5 ? 'var(--red)' : 'var(--green)') + '">' + VI.fmtEUR(Math.max(0, bal)) + '</div><div class="s">' +
-      (bal > 0.5 && S.rate ? '≈ ' + VI.fmtEGP(bal * S.rate.effective) + ' at today\'s rate' : bal < -0.5 ? 'Overpaid by ' + VI.fmtEUR(-bal) : 'Settled') + '</div></div></div>' +
+      '<div class="card"><div class="s">Total fee</div><div class="v num">' + VI.fmtEGP(c.totalEgp) + '</div><div class="s">' + esc(svcNames(c.services)) + ' · <button class="link-btn tiny" id="editFee">change</button></div></div>' +
+      '<div class="card"><div class="s">Paid (confirmed)</div><div class="v num" style="color:var(--green)">' + VI.fmtEGP(c.paidEgp) + '</div><div class="s">' + b.payments.length + ' payment' + (b.payments.length === 1 ? '' : 's') + '</div></div>' +
+      '<div class="card"><div class="s">Remaining balance</div><div class="v num" style="color:' + (bal > 1 ? 'var(--red)' : 'var(--green)') + '">' + VI.fmtEGP(Math.max(0, bal)) + '</div><div class="s">' +
+      (bal > 1 ? 'Still to pay' : bal < -1 ? 'Overpaid by ' + VI.fmtEGP(-bal) : 'Settled') + '</div></div></div>' +
       '<div class="bar" aria-label="Paid ' + Math.round(pct) + '%"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="card"><div class="card-head"><h3>Payments &amp; installments</h3><span class="spacer"></span><button class="btn primary sm" id="addPay">+ Add payment</button></div>' +
-      (b.payments.length ? '<div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Amount</th><th>Rate &amp; fees</th><th>EUR credited</th><th>Method</th><th>Receipt</th><th>Note</th><th></th></tr></thead><tbody>' +
+      '<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>InstaPay screenshots from the client</h3></div>' +
+      (proofs.length ? proofs.map(function (d) {
+        var st = PROOF[d.status] || [d.status, 'gray'];
+        return '<div class="doc-row">' + docIcon(d.mime) + '<div><div class="title">' + (d.amount ? '<b class="num">' + VI.fmtEGP(d.amount) + '</b> ' : '') + chip(st[0], st[1]) + '</div>' +
+          '<div class="sub">' + esc(d.fileName) + ' · uploaded ' + VI.fmtDate(d.uploaded, true) + (d.reviewedBy && d.status !== 'Pending' ? ' · ' + esc(d.reviewedBy) : '') + '</div>' +
+          (d.note ? '<div class="sub">Note: ' + esc(d.note) + '</div>' : '') + '</div>' +
+          '<div class="acts"><button class="btn ghost sm" data-view="' + esc(d.fileId) + '" data-name="' + esc(d.fileName) + '">View</button>' +
+          (d.status === 'Pending' ? '<button class="btn primary sm" data-confirm="' + d.id + '">Confirm &amp; record</button><button class="btn danger sm" data-reject="' + d.id + '">Not received</button>' : '') +
+          '</div></div>';
+      }).join('') : '<div class="empty">No payment screenshots uploaded yet.</div>') + '</div>' +
+      '<div class="card"><div class="card-head"><h3>Payments recorded</h3><span class="spacer"></span><button class="btn primary sm" id="addPay">+ Add payment</button></div>' +
+      (b.payments.length ? '<div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Amount</th><th>Credited</th><th>Method</th><th>Receipt</th><th>Note</th><th></th></tr></thead><tbody>' +
         b.payments.map(function (p) {
           return '<tr style="cursor:default"><td class="nowrap">' + VI.fmtDate(p.date) + '</td>' +
-            '<td class="num nowrap"><b>' + (p.currency === 'EUR' ? VI.fmtEUR(p.amount) : VI.fmtEGP(p.amount)) + '</b></td>' +
-            '<td class="num small nowrap">' + (p.currency === 'EGP' ? '1 EUR = ' + VI.fmtRate(p.rate) + ' EGP<br><span class="muted">+ ' + p.feePct + '% fees → ' + VI.fmtRate(p.rate * (1 + p.feePct / 100)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
-            '<td class="num nowrap">' + VI.fmtEUR(p.eurAmount, 2) + '</td>' +
+            '<td class="num nowrap"><b>' + (p.currency === 'EUR' ? VI.fmtEUR(p.amount) + '</b><br><span class="muted small">1 EUR = ' + VI.fmtRate(p.rate) + ' EGP</span>' : VI.fmtEGP(p.amount) + '</b>') + '</td>' +
+            '<td class="num nowrap">' + VI.fmtEGP(p.egpAmount) + '</td>' +
             '<td>' + esc(p.method) + '</td>' +
-            '<td>' + (p.receiptFileId ? '<button class="link-btn small" data-view="' + esc(p.receiptFileId) + '" data-name="' + esc(p.receiptName) + '">View</button>' : '<button class="link-btn small" data-rc="' + p.id + '">Upload</button>') + '</td>' +
+            '<td>' + (p.receiptFileId ? '<button class="link-btn small" data-view="' + esc(p.receiptFileId) + '" data-name="' + esc(p.receiptName) + '">' + (p.proofDocId ? 'Screenshot' : 'View') + '</button>' : '<button class="link-btn small" data-rc="' + p.id + '">Upload</button>') + '</td>' +
             '<td class="small" style="max-width:220px">' + esc(p.note) + '</td>' +
             '<td class="nowrap"><button class="icon-btn" title="Edit" aria-label="Edit payment" data-ep="' + p.id + '">✎</button><button class="icon-btn" title="Delete" aria-label="Delete payment" data-dp="' + p.id + '">🗑</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty">No payments recorded yet.</div>') +
-      '</div><p class="tiny muted" style="margin-top:10px">EGP payments are credited in EUR as: amount ÷ (rate × (1 + fees %)). The rate and fees you enter are stored with each payment.</p>';
+      '</div><p class="tiny muted" style="margin-top:10px">Confirming a screenshot records it as an InstaPay payment. Payments in EUR are credited in EGP at the rate you enter.</p>';
     document.getElementById('addPay').onclick = function () { paymentModal(null); };
     document.getElementById('editFee').onclick = editServices;
     body.querySelectorAll('[data-ep]').forEach(function (x) { x.onclick = function () { paymentModal(b.payments.filter(function (p) { return p.id === x.getAttribute('data-ep'); })[0]); }; });
     body.querySelectorAll('[data-dp]').forEach(function (x) {
       x.onclick = async function () {
-        if (!confirm('Delete this payment and its receipt? This cannot be undone.')) return;
+        var p = b.payments.filter(function (y) { return y.id === x.getAttribute('data-dp'); })[0];
+        if (!confirm(p && p.proofDocId ? 'Delete this payment? The client\'s screenshot stays and goes back to "To confirm".' : 'Delete this payment and its receipt? This cannot be undone.')) return;
         try { S.bundle = await call('adminDeletePayment', { paymentId: x.getAttribute('data-dp') }); S.list = null; VI.toast('Payment deleted.', 'ok'); renderClient('payments'); }
+        catch (err) { VI.toast(err.message, 'error'); }
+      };
+    });
+    body.querySelectorAll('[data-confirm]').forEach(function (x) {
+      x.onclick = function () {
+        var d = proofs.filter(function (y) { return y.id === x.getAttribute('data-confirm'); })[0];
+        paymentModal({ date: String(d.uploaded || '').slice(0, 10) || VI.today(), currency: 'EGP', amount: d.amount || '', method: 'InstaPay', note: 'InstaPay (client screenshot)', proofDocId: d.id });
+      };
+    });
+    body.querySelectorAll('[data-reject]').forEach(function (x) {
+      x.onclick = async function () {
+        var why = prompt('Why was this payment not received? The client sees this note.', 'We could not find this payment. Please check and upload the correct screenshot.');
+        if (why == null) return;
+        try { S.bundle = await call('adminDoc', { docId: x.getAttribute('data-reject'), status: 'Re-upload requested', note: why }); S.list = null; renderClient('payments'); }
         catch (err) { VI.toast(err.message, 'error'); }
       };
     });
@@ -593,32 +646,32 @@
 
   function paymentModal(p) {
     var c = S.bundle.client;
-    var r = S.rate || { base: S.config.fallbackRate, feePct: S.config.feePct };
-    p = p || { date: VI.today(), currency: 'EUR', amount: '', rate: Number(r.base.toFixed(2)), feePct: r.feePct, method: 'Bank Transfer', note: '' };
+    var isNew = !p || !p.id;
+    p = p || { date: VI.today(), currency: 'EGP', amount: '', rate: '', method: 'InstaPay', note: '' };
     var form = document.createElement('form');
     form.className = 'grid-2';
     form.innerHTML =
       '<div class="field"><label for="pd" class="req">Payment date</label><input id="pd" name="date" type="date" value="' + esc(p.date) + '" max="' + VI.today() + '" required></div>' +
-      '<div class="field"><label class="req">Currency paid</label><div class="seg"><label><input type="radio" name="currency" value="EUR"' + (p.currency === 'EUR' ? ' checked' : '') + '><span>EUR €</span></label><label><input type="radio" name="currency" value="EGP"' + (p.currency === 'EGP' ? ' checked' : '') + '><span>EGP</span></label></div></div>' +
-      '<div class="field"><label for="pa" class="req">Amount</label><div class="input-prefix"><span id="cur">' + p.currency + '</span><input id="pa" name="amount" type="number" min="0" step="0.01" value="' + esc(p.amount) + '" required></div></div>' +
+      '<div class="field"><label class="req">Currency paid</label><div class="seg"><label><input type="radio" name="currency" value="EGP"' + (p.currency !== 'EUR' ? ' checked' : '') + '><span>EGP</span></label><label><input type="radio" name="currency" value="EUR"' + (p.currency === 'EUR' ? ' checked' : '') + '><span>EUR €</span></label></div></div>' +
+      '<div class="field"><label for="pa" class="req">Amount</label><div class="input-prefix"><span id="cur">' + (p.currency === 'EUR' ? 'EUR' : 'EGP') + '</span><input id="pa" name="amount" type="number" min="0" step="0.01" value="' + esc(p.amount) + '" required></div></div>' +
       '<div class="field"><label for="pm" class="req">Method</label><select id="pm" name="method">' + S.meta.methods.map(function (m) { return '<option' + (m === p.method ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></div>' +
-      '<div class="field egp-only"><label for="pr" class="req">EUR → EGP rate on payment day</label><input id="pr" name="rate" type="number" min="0" step="0.0001" value="' + esc(p.rate || '') + '"><span class="hint">Today: ' + VI.fmtRate(r.base) + ' (' + (S.rate ? S.rate.source : 'official') + ')</span></div>' +
-      '<div class="field egp-only"><label for="pf">Conversion fees (%)</label><input id="pf" name="feePct" type="number" min="0" max="50" step="0.1" value="' + esc(p.feePct) + '"></div>' +
+      '<div class="field eur-only span-all"><label for="pr" class="req">EGP for 1 EUR (used to credit this payment)</label><input id="pr" name="rate" type="number" min="1" step="0.0001" value="' + esc(p.rate || '') + '"></div>' +
       '<div class="span-all callout ok num" id="credit"></div>' +
       '<div class="field span-all"><label for="pn">Note</label><input id="pn" name="note" type="text" maxlength="500" value="' + esc(p.note) + '" placeholder="For example: Installment 1"></div>' +
-      (p.id ? '' : '<div class="field span-all"><label for="prc">Receipt (optional)</label><input id="prc" type="file" accept=".pdf,.jpg,.jpeg,.png"><span class="hint">PDF, JPG or PNG. You can also add it later.</span></div>');
+      (isNew && !p.proofDocId ? '<div class="field span-all"><label for="prc">Receipt (optional)</label><input id="prc" type="file" accept=".pdf,.jpg,.jpeg,.png"><span class="hint">PDF, JPG or PNG. You can also add it later.</span></div>' : '') +
+      (p.proofDocId ? '<div class="span-all small muted">The client\'s screenshot is attached as the receipt and marked as confirmed.</div>' : '');
     var foot = document.createElement('div');
     foot.className = 'row-end';
-    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-s>' + (p.id ? 'Save changes' : 'Add payment') + '</button>';
-    var d = VI.modal({ title: (p.id ? 'Edit payment' : 'Add payment') + ' – ' + c.fullName, body: form, footer: foot, wide: false });
+    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-s>' + (isNew ? (p.proofDocId ? 'Confirm payment' : 'Add payment') : 'Save changes') + '</button>';
+    var d = VI.modal({ title: (isNew ? (p.proofDocId ? 'Confirm InstaPay payment' : 'Add payment') : 'Edit payment') + ' – ' + c.fullName, body: form, footer: foot, wide: false });
     function upd() {
       var cur = form.querySelector('input[name=currency]:checked').value;
       form.querySelector('#cur').textContent = cur;
-      form.querySelectorAll('.egp-only').forEach(function (el) { el.classList.toggle('hidden', cur !== 'EGP'); });
+      form.querySelectorAll('.eur-only').forEach(function (el) { el.classList.toggle('hidden', cur !== 'EUR'); });
       var amt = Number(form.amount.value) || 0;
-      var eur = cur === 'EUR' ? amt : amt / ((Number(form.rate.value) || 1) * (1 + (Number(form.feePct.value) || 0) / 100));
-      var left = c.totalEur - c.paidEur + (p.id ? p.eurAmount : 0) - eur;
-      form.querySelector('#credit').innerHTML = 'Credited: <b>' + VI.fmtEUR(eur, 2) + '</b> · Balance after this payment: <b>' + VI.fmtEUR(Math.max(0, left), 2) + '</b>' + (left < -0.5 ? ' (overpaid by ' + VI.fmtEUR(-left, 2) + ')' : '');
+      var egp = cur === 'EGP' ? amt : amt * (Number(form.rate.value) || 0);
+      var left = c.totalEgp - c.paidEgp + (p.id ? p.egpAmount : 0) - egp;
+      form.querySelector('#credit').innerHTML = 'Credited: <b>' + VI.fmtEGP(egp) + '</b> · Balance after this payment: <b>' + VI.fmtEGP(Math.max(0, left)) + '</b>' + (left < -1 ? ' (overpaid by ' + VI.fmtEGP(-left) + ')' : '');
     }
     form.addEventListener('input', upd);
     form.addEventListener('change', upd);
@@ -629,14 +682,14 @@
       var btn = e.target;
       btn.disabled = true;
       var cur = form.querySelector('input[name=currency]:checked').value;
-      var payload = { id: p.id, date: form.date.value, currency: cur, amount: form.amount.value, rate: cur === 'EGP' ? form.rate.value : '', feePct: cur === 'EGP' ? form.feePct.value : 0, method: form.method.value, note: form.note.value };
+      var payload = { id: p.id, date: form.date.value, currency: cur, amount: form.amount.value, rate: cur === 'EUR' ? form.rate.value : '', method: form.method.value, note: form.note.value, proofDocId: p.proofDocId || '' };
       try {
         var res = await call('adminPayment', { clientId: c.id, payment: payload });
         S.bundle = res;
         S.list = null;
         var file = form.querySelector('#prc') && form.querySelector('#prc').files[0];
         d.close();
-        VI.toast('Payment saved.', 'ok');
+        VI.toast(p.proofDocId ? 'Payment confirmed.' : 'Payment saved.', 'ok');
         renderClient('payments');
         if (file) await uploadReceipt(res.savedPaymentId, file);
       } catch (err) { VI.toast(err.message, 'error'); btn.disabled = false; }
@@ -674,21 +727,20 @@
     setTitle('Settings', 'settings');
     var view = document.getElementById('view');
     var cfg = S.config = await VI.api('config');
-    var live = null;
-    try {
-      var j = await (await fetch((window.VI_CONFIG || {}).RATE_API, { credentials: 'omit' })).json();
-      live = j && j.rates && j.rates.EGP;
-    } catch (e) { live = null; }
     view.innerHTML = '<div class="settings-grid">' +
-      '<form class="card" id="rateForm"><div class="card-head"><h3>Exchange rate (EUR → EGP)</h3></div><div class="card-pad stack">' +
-      '<div class="field"><label>Rate shown on the website</label><div class="seg"><label><input type="radio" name="rateMode" value="live"' + (cfg.rateMode !== 'manual' ? ' checked' : '') + '><span>Live rate (falls back to official)</span></label><label><input type="radio" name="rateMode" value="manual"' + (cfg.rateMode === 'manual' ? ' checked' : '') + '><span>Always use official rate</span></label></div></div>' +
-      '<div class="grid-2"><div class="field"><label for="fr">Official / fallback rate</label><div class="input-prefix"><span>1 EUR =</span><input id="fr" name="fallbackRate" type="number" step="0.01" min="1" value="' + cfg.fallbackRate + '"></div><span class="hint">Last changed ' + VI.fmtDate(cfg.rateUpdatedAt, true) + (live ? ' · live market rate now: <b>' + VI.fmtRate(live) + '</b> <button type="button" class="link-btn tiny" id="useLive">use it</button>' : ' · live rate unavailable right now') + '</span></div>' +
-      '<div class="field"><label for="ff">Conversion fees (%)</label><input id="ff" name="feePct" type="number" step="0.1" min="0" max="50" value="' + cfg.feePct + '"><span class="hint">Added on top of the rate for EGP prices.</span></div></div>' +
-      '<div class="row-end"><button class="btn primary">Save rate settings</button></div></div></form>' +
-      '<form class="card" id="priceForm"><div class="card-head"><h3>Prices (EUR)</h3></div><div class="card-pad stack"><div class="grid-2">' +
-      S.config.services.map(function (s) { return '<div class="field"><label for="p_' + s.key + '">' + esc(s.name) + '</label><input id="p_' + s.key + '" name="price' + s.key.charAt(0).toUpperCase() + s.key.slice(1) + '" type="number" min="1" value="' + cfg.prices[s.key] + '"></div>'; }).join('') +
-      '<div class="field"><label for="p_pkg">Complete Package</label><input id="p_pkg" name="pricePackage" type="number" min="1" value="' + cfg.prices.package + '"></div></div>' +
-      '<p class="tiny muted">Price changes apply to new applications. Existing clients keep their agreed total fee.</p><div class="row-end"><button class="btn primary">Save prices</button></div></div></form>' +
+      '<form class="card" id="priceForm"><div class="card-head"><h3>Prices</h3></div><div class="card-pad stack">' +
+      '<p class="small muted" style="margin:0">Clients pay the EGP amount. The EUR amount is shown next to it.</p>' +
+      '<div class="table-wrap"><table class="data"><thead><tr><th>Service</th><th>EUR</th><th>EGP (what the client pays)</th></tr></thead><tbody>' +
+      S.config.services.concat([{ key: 'package', name: 'Complete Package (all three)' }]).map(function (s) {
+        var base = 'price' + s.key.charAt(0).toUpperCase() + s.key.slice(1);
+        return '<tr style="cursor:default"><td>' + esc(s.name) + '</td><td><input aria-label="' + esc(s.name) + ' in EUR" name="' + base + '" type="number" min="1" step="1" value="' + cfg.prices[s.key] + '" style="max-width:120px"></td>' +
+          '<td><input aria-label="' + esc(s.name) + ' in EGP" name="' + base + 'Egp" type="number" min="1" step="1" value="' + cfg.pricesEgp[s.key] + '" style="max-width:160px"></td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="tiny muted">Two services cost the sum of both. Price changes apply to new applications; existing clients keep their agreed total fee.</p><div class="row-end"><button class="btn primary">Save prices</button></div></div></form>' +
+      '<form class="card" id="payForm"><div class="card-head"><h3>InstaPay</h3></div><div class="card-pad stack">' +
+      '<div class="field"><label for="ip">InstaPay payment link</label><input id="ip" name="instapayUrl" type="url" value="' + esc(cfg.instapayUrl || '') + '" placeholder="https://ipn.eg/…"><span class="hint">Clients open this link at the Payment step of the form.</span></div>' +
+      (cfg.instapayUrl ? '<div><a class="small" href="' + esc(cfg.instapayUrl) + '" target="_blank" rel="noopener">Test the link ↗</a></div>' : '') +
+      '<div class="row-end"><button class="btn primary">Save InstaPay link</button></div></div></form>' +
       '<form class="card" id="policyForm"><div class="card-head"><h3>Payment &amp; Refund Policy</h3></div><div class="card-pad stack">' +
       (/^DRAFT/.test(cfg.policyText) ? '<div class="callout warn">This is placeholder text. Replace it with your own policy (and have it checked) before going live.</div>' : '') +
       '<textarea name="policyText" rows="14">' + esc(cfg.policyText) + '</textarea><div class="field"><label for="wn">Via Italia WhatsApp number (shown to clients after they apply)</label><input id="wn" name="whatsappNumber" type="tel" value="' + esc(cfg.whatsappNumber ? '+' + cfg.whatsappNumber : '') + '" placeholder="+20 …"></div>' +
@@ -702,8 +754,6 @@
       '<div class="field"><label for="uu2">Username</label><input id="uu2" name="username" autocapitalize="none" required></div>' +
       '<div class="field"><label for="up2">Temporary password</label><input id="up2" name="password" type="password" autocomplete="new-password" minlength="10" required></div>' +
       '<div class="row-end"><button class="btn primary">Add account</button></div></div></form></div></div>';
-    var useLive = document.getElementById('useLive');
-    if (useLive) useLive.onclick = function () { document.getElementById('fr').value = Number(live).toFixed(2); };
     function saver(id, build, msg) {
       document.getElementById(id).onsubmit = async function (e) {
         e.preventDefault();
@@ -717,10 +767,9 @@
         btn.disabled = false;
       };
     }
-    saver('rateForm', async function (f) {
-      S.config = await call('adminSettings', { patch: { rateMode: f.querySelector('input[name=rateMode]:checked').value, fallbackRate: f.fallbackRate.value, feePct: f.feePct.value } });
-      try { sessionStorage.removeItem('vi-rate'); } catch (e) { /* ignore */ }
-    }, 'Rate settings saved. The website uses them from now on.');
+    saver('payForm', async function (f) {
+      S.config = await call('adminSettings', { patch: { instapayUrl: f.instapayUrl.value } });
+    }, 'InstaPay link saved.');
     saver('priceForm', async function (f) {
       var patch = {};
       Array.prototype.forEach.call(f.querySelectorAll('input'), function (i) { patch[i.name] = i.value; });
