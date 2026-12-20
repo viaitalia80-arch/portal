@@ -347,12 +347,12 @@ dialog.modal::backdrop { background: rgba(15, 25, 20, .45); backdrop-filter: blu
   .admin-top { padding: 10px 16px; }
   .admin-content { padding: 18px 16px 60px; }
 }
-.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 18px; }
 .kpi { padding: 14px 16px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
 .kpi:hover { border-color: #c5d0c8; }
 .kpi .v { font-size: 1.6rem; font-weight: 700; letter-spacing: -.01em; }
 .kpi .l { font-size: .8rem; color: var(--muted); font-weight: 600; }
-@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
 @media (max-width: 560px) { .kpis { grid-template-columns: 1fr 1fr; } }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; padding: 14px; border-bottom: 1px solid var(--line-2); }
 .filters .search { flex: 1 1 260px; position: relative; }

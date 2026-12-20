@@ -98,7 +98,7 @@
   function stepIndex(key) { return STEPS.map(function (s) { return s.key; }).indexOf(key); }
   var state = {
     step: 0, maxStep: 0, services: [], fields: {}, auth: readLS(LS_AUTH), docs: [], policy: false, status: 'Draft', submitted: null, busy: false,
-    docsLater: false, hasAccount: false, username: '', account: { username: '', password: '', password2: '' }, totalEgp: null, paidEgp: 0, paymentStatus: 'Unpaid'
+    docsLater: false, payMethod: 'instapay', hasAccount: false, username: '', account: { username: '', password: '', password2: '' }, totalEgp: null, paidEgp: 0, paymentStatus: 'Unpaid'
   };
   var uploading = {};
 
@@ -118,6 +118,7 @@
   state.fields = draft.fields || {};
   state.services = draft.services || [];
   state.docsLater = !!draft.docsLater;
+  state.payMethod = draft.payMethod === 'euro' ? 'euro' : 'instapay';
   if (params.get('services')) {
     var keys = config.services.map(function (s) { return s.key; });
     state.services = params.get('services').split(',').filter(function (k) { return keys.indexOf(k) >= 0; });
@@ -140,6 +141,7 @@
       state.paymentStatus = r.paymentStatus;
       if (r.status !== 'Draft') {
         state.docsLater = r.docsLater;
+        if (r.payMethod) state.payMethod = r.payMethod === 'euro' ? 'euro' : 'instapay';
         state.totalEgp = r.totalEgp;
         state.step = stepIndex('documents');
         state.maxStep = LAST;
@@ -158,7 +160,7 @@
   }
   if (!state.fields.nationality) state.fields.nationality = 'Egyptian';
 
-  function saveDraft() { writeLS(LS_DRAFT, { fields: state.fields, services: state.services, step: state.step, docsLater: state.docsLater }); }
+  function saveDraft() { writeLS(LS_DRAFT, { fields: state.fields, services: state.services, step: state.step, docsLater: state.docsLater, payMethod: state.payMethod }); }
 
   /* ── Account bar ── */
   function renderAcct() {
@@ -193,7 +195,7 @@
       '<div class="total"><div class="muted small">Total to pay</div><div class="eur num">' + egp(total) + '</div>' +
       '<div class="egp num">' + VI.fmtEUR(qq.totalEur) + ' <small class="muted">EUR</small></div></div>' +
       (state.paidEgp > 0 ? '<div class="rate-line">Confirmed paid: <b class="num">' + egp(state.paidEgp) + '</b> · ' + esc(state.paymentStatus) + '</div>' : '') +
-      '<div class="rate-line">Fixed price in EGP. Pay by InstaPay at the Payment step.</div>' +
+      '<div class="rate-line">Fixed price in EGP. Pay by InstaPay, or in euros by contacting us.</div>' +
       (state.auth ? '<div class="rate-line">Reference: <span class="ref">' + esc(state.auth.id) + '</span></div>' : '') +
       '</div>';
   }
@@ -261,7 +263,7 @@
 
   function bindFields(card) {
     card.querySelectorAll('input:not([type=file]), select, textarea').forEach(function (el) {
-      if (!el.name || el.name === 'svc' || el.name === 'policy' || el.name === 'docsMode' || el.name === 'payAmount') return;
+      if (!el.name || el.name === 'svc' || el.name === 'policy' || el.name === 'docsMode' || el.name === 'payMode' || el.name === 'payAmount') return;
       var ev = el.type === 'radio' || el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(ev, function () {
         var wrap0 = el.closest('.field');
@@ -303,7 +305,7 @@
       return !stillUploading() || (VI.toast('Please wait until the upload finishes.', 'error'), false);
     }
     if (key === 'payment') {
-      if (!hasDoc('payment')) { VI.toast('Please upload the screenshot of your InstaPay payment.', 'error'); return false; }
+      if (state.payMethod !== 'euro' && !hasDoc('payment')) { VI.toast('Please upload the screenshot of your InstaPay payment, or choose to pay in euros.', 'error'); return false; }
       return !stillUploading() || (VI.toast('Please wait until the upload finishes.', 'error'), false);
     }
     if (key === 'contact' && !state.hasAccount) {
@@ -468,17 +470,37 @@
     var due = Math.max(0, total - (state.paidEgp || 0));
     var proofs = docsOf('payment');
     var t = typeOf('payment');
-    card.innerHTML = '<h2>Payment</h2><p class="lead">Pay with InstaPay, then upload the screenshot of the payment confirmation. We check it and contact you on WhatsApp.</p>' +
-      '<div class="pay-box"><div class="muted small">' + (state.paidEgp > 0 ? 'Remaining balance' : 'Amount to pay') + '</div><div class="amount num">' + egp(due) + '</div>' +
-      '<div class="muted small" style="margin-bottom:14px">' + esc(config.services.filter(function (s) { return q().services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(' + ')) + (state.paidEgp > 0 ? ' · total ' + egp(total) + ', confirmed paid ' + egp(state.paidEgp) : '') + '</div>' +
-      '<h3>1. Pay with InstaPay</h3>' +
-      (config.instapayUrl ? '<a class="btn instapay" href="' + esc(config.instapayUrl) + '" target="_blank" rel="noopener">Pay with InstaPay ↗</a><div class="hint" style="margin-top:8px">The InstaPay page opens in a new tab. Come back here after you pay.</div>' : '<p class="muted">Contact Via Italia for the payment details.</p>') +
-      '</div>' +
-      '<div class="pay-box"><h3>2. Upload the payment screenshot</h3>' +
-      '<div class="field" style="max-width:260px;margin:10px 0 12px"><label for="payAmount" class="req">Amount you paid (EGP)</label><input id="payAmount" name="payAmount" type="number" min="1" step="1" inputmode="numeric" value="' + (due || '') + '"></div>' +
-      '<div class="uploads">' + upRow(t) + '</div></div>' +
-      (proofs.length ? '' : '<p class="small muted">You need to upload at least one payment screenshot to submit your application.</p>') +
-      navHtml(state.step === LAST - 1 ? 'Review application →' : 'Continue →');
+    var qq = q();
+    var euro = state.payMethod === 'euro';
+    var names = esc(config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(' + '));
+    var mode = '<div class="mode-pick" role="radiogroup" aria-label="How will you pay?">' +
+      '<label><input type="radio" name="payMode" value="instapay"' + (!euro ? ' checked' : '') + '><div><b>Pay in EGP with InstaPay</b><span>' + egp(due) + ' · pay now and upload the screenshot.</span></div></label>' +
+      '<label><input type="radio" name="payMode" value="euro"' + (euro ? ' checked' : '') + '><div><b>Pay in euros – contact us</b><span>' + VI.fmtEUR(qq.totalEur) + ' · we send you the euro payment details.</span></div></label></div>';
+    var body;
+    if (euro) {
+      var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I am applying on your website and I would like to pay in euros (' + VI.fmtEUR(qq.totalEur) + ').') : '';
+      body = '<div class="pay-box"><div class="muted small">Amount in euros</div><div class="amount num">' + VI.fmtEUR(qq.totalEur) + '</div>' +
+        '<div class="muted small" style="margin-bottom:14px">' + names + '</div>' +
+        '<p style="margin:0 0 12px">Don\'t pay yet. Submit your application and Via Italia will contact you on WhatsApp with the euro payment details.</p>' +
+        (wa ? '<a class="btn wa" href="' + esc(wa) + '" target="_blank" rel="noopener">Message us on WhatsApp</a>' : '') +
+        '</div>' +
+        (proofs.length ? '<div class="pay-box"><h3>Your uploaded payment screenshots</h3><div class="uploads">' + upRow(t) + '</div></div>' : '');
+    } else {
+      body = '<div class="pay-box"><div class="muted small">' + (state.paidEgp > 0 ? 'Remaining balance' : 'Amount to pay') + '</div><div class="amount num">' + egp(due) + '</div>' +
+        '<div class="muted small" style="margin-bottom:14px">' + names + (state.paidEgp > 0 ? ' · total ' + egp(total) + ', confirmed paid ' + egp(state.paidEgp) : '') + '</div>' +
+        '<h3>1. Pay with InstaPay</h3>' +
+        (config.instapayUrl ? '<a class="btn instapay" href="' + esc(config.instapayUrl) + '" target="_blank" rel="noopener">Pay with InstaPay ↗</a><div class="hint" style="margin-top:8px">The InstaPay page opens in a new tab. Come back here after you pay.</div>' : '<p class="muted">Contact Via Italia for the payment details.</p>') +
+        '</div>' +
+        '<div class="pay-box"><h3>2. Upload the payment screenshot</h3>' +
+        '<div class="field" style="max-width:260px;margin:10px 0 12px"><label for="payAmount" class="req">Amount you paid (EGP)</label><input id="payAmount" name="payAmount" type="number" min="1" step="1" inputmode="numeric" value="' + (due || '') + '"></div>' +
+        '<div class="uploads">' + upRow(t) + '</div></div>' +
+        (proofs.length ? '' : '<p class="small muted">You need to upload at least one payment screenshot to submit your application.</p>');
+    }
+    card.innerHTML = '<h2>Payment</h2><p class="lead">Pay in Egyptian pounds with InstaPay, or choose euros and we will contact you with the details.</p>' +
+      mode + body + navHtml(state.step === LAST - 1 ? 'Review application →' : 'Continue →');
+    card.querySelectorAll('input[name=payMode]').forEach(function (r) {
+      r.onchange = function () { state.payMethod = r.value === 'euro' ? 'euro' : 'instapay'; saveDraft(); render(); };
+    });
     bindUploads(card);
   }
 
@@ -597,9 +619,9 @@
         var list = docsOf(t.key);
         return '<dt>' + esc(t.name) + '</dt><dd>' + (list.length ? list.map(function (d) { return esc(d.fileName); }).join(', ') : '<span class="chip ' + (state.docsLater && !t.idDoc ? 'gray' : 'amber') + ' plain">' + (state.docsLater && !t.idDoc ? 'Later' : 'Missing') + '</span>') + '</dd>';
       }).join('') + '</dl>' +
-      h('Payment', 'payment') + '<dl><dt>Screenshots</dt><dd>' + (proofs.length ? proofs.map(function (d) { return esc(d.fileName) + (d.amount ? ' · <b class="num">' + egp(d.amount) + '</b>' : ''); }).join('<br>') : '<span class="chip amber plain">Missing</span>') + '</dd></dl></div>' +
+      h('Payment', 'payment') + '<dl><dt>Method</dt><dd>' + (state.payMethod === 'euro' ? 'Euros (' + VI.fmtEUR(qq.totalEur) + ') – Via Italia will contact me' : 'InstaPay (EGP)') + '</dd><dt>Screenshots</dt><dd>' + (proofs.length ? proofs.map(function (d) { return esc(d.fileName) + (d.amount ? ' · <b class="num">' + egp(d.amount) + '</b>' : ''); }).join('<br>') : (state.payMethod === 'euro' ? '<span class="muted">Not needed yet</span>' : '<span class="chip amber plain">Missing</span>')) + '</dd></dl></div>' +
       (missing.length && !state.docsLater ? '<div class="callout warn" style="margin-top:18px"><b>' + missing.length + ' required document' + (missing.length > 1 ? 's are' : ' is') + ' missing:</b> ' + esc(missing.map(function (t) { return t.name; }).join(', ')) + '. You can still submit now and upload them later from your account.</div>' : '') +
-      '<div class="callout info" style="margin-top:14px">We check your InstaPay payment and contact you on WhatsApp.</div>' +
+      '<div class="callout info" style="margin-top:14px">' + (state.payMethod === 'euro' ? 'After you submit, we contact you on WhatsApp with the euro payment details.' : 'We check your InstaPay payment and contact you on WhatsApp.') + '</div>' +
       '<div style="margin-top:18px" data-field="policy"><label class="check"><input type="checkbox" name="policy"' + (state.policy ? ' checked' : '') + '> <span>I have read and accept the Via Italia <button type="button" class="link-btn" id="readPolicy">Payment &amp; Refund Policy</button>, and I confirm that my documents are genuine.</span></label><span class="err" hidden></span></div>' +
       navHtml(state.status !== 'Draft' ? 'Save changes' : 'Submit application', { disabled: stillUploading() });
     card.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { go(+b.getAttribute('data-edit')); }; });
@@ -615,13 +637,13 @@
       e.hidden = false;
       return;
     }
-    if (!hasDoc('payment')) { VI.toast('Please upload the screenshot of your InstaPay payment.', 'error'); return go(stepIndex('payment')); }
+    if (state.payMethod !== 'euro' && !hasDoc('payment')) { VI.toast('Please upload the screenshot of your InstaPay payment, or choose to pay in euros.', 'error'); return go(stepIndex('payment')); }
     var btn = form.querySelector('[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending…';
     state.busy = true;
     try {
       var res = await VI.api('submit', Object.assign({
-        fields: pick(state.fields), services: state.services, policyAccepted: true, docsLater: state.docsLater
+        fields: pick(state.fields), services: state.services, policyAccepted: true, docsLater: state.docsLater, payMethod: state.payMethod
       }, state.auth));
       state.submitted = res;
       state.status = res.status;
@@ -638,11 +660,12 @@
   function renderDone(card) {
     var res = state.submitted;
     var missingNames = config.docTypes.filter(function (t) { return res.missing.indexOf(t.key) >= 0; }).map(function (t) { return t.name; });
-    var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I just submitted my application and paid by InstaPay. My reference is ' + res.id + '.') : '';
+    var euro = state.payMethod === 'euro';
+    var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I just submitted my application' + (euro ? ' and I would like to pay in euros' : ' and paid by InstaPay') + '. My reference is ' + res.id + '.') : '';
     card.onsubmit = function (e) { e.preventDefault(); };
     card.innerHTML = '<div class="done-card"><div class="tick">✓</div><h2>Application received</h2>' +
       '<p class="muted">Thank you, ' + esc((state.fields.fullName || '').split(' ')[0]) + '. Your reference is <span class="ref">' + esc(res.id) + '</span>.</p>' +
-      '<div class="callout ok" style="text-align:left;margin:18px 0">We received your payment screenshot. We will check the payment and contact you on WhatsApp.</div>' +
+      '<div class="callout ok" style="text-align:left;margin:18px 0">' + (euro ? 'You chose to pay in euros. We will contact you on WhatsApp with the euro payment details.' : 'We received your payment screenshot. We will check the payment and contact you on WhatsApp.') + '</div>' +
       (missingNames.length ? '<div class="callout warn" style="text-align:left;margin:18px 0">Still to upload: <b>' + esc(missingNames.join(', ')) + '</b>. Sign in to your account any time to add them.</div>' : '') +
       '<div class="callout info" style="text-align:left">Your username: <b>' + esc(res.username || state.username) + '</b>. Sign in at <a href="account.html">My account</a> with your password to upload documents and follow your application.</div>' +
       '<div class="row" style="justify-content:center;margin-top:22px">' + (wa ? '<a class="btn wa" target="_blank" rel="noopener" href="' + esc(wa) + '">Message us on WhatsApp</a>' : '') +

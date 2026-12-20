@@ -161,12 +161,13 @@
       kpi(list.filter(function (c) { return c.status === 'Pending Review'; }).length, 'Pending review', { status: 'Pending Review' }) +
       kpi(list.filter(function (c) { return c.status === 'Documents Missing'; }).length, 'Documents missing', { status: 'Documents Missing' }) +
       kpi(list.filter(function (c) { return c.proofs.toCheck > 0; }).length, 'Payments to confirm', { pay: 'proof' }) +
+      kpi(list.filter(function (c) { return c.status !== 'Draft' && c.payMethod === 'euro' && c.paymentStatus !== 'Paid in Full'; }).length, 'To contact: pays in €', { pay: 'euro' }) +
       kpi(list.filter(function (c) { return c.paymentStatus === 'Paid in Full'; }).length, 'Paid in full', { pay: 'Paid in Full' }) +
       kpi(VI.fmtEGP(outstanding), 'Outstanding balance', { pay: 'open' }) +
       '</div><div class="card"><div class="filters">' +
       '<div class="search"><label class="sr-only" for="fq">Search clients</label><input type="search" id="fq" placeholder="Search name, email, phone or VI-number" value="' + esc(F.q) + '"></div>' +
       '<select id="fs" aria-label="Status"><option value="">All statuses</option>' + S.meta.statuses.map(function (s) { return '<option' + (F.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
-      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option><option value="proof"' + (F.pay === 'proof' ? ' selected' : '') + '>InstaPay screenshot to confirm</option></select>' +
+      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option><option value="proof"' + (F.pay === 'proof' ? ' selected' : '') + '>InstaPay screenshot to confirm</option><option value="euro"' + (F.pay === 'euro' ? ' selected' : '') + '>Wants to pay in euros</option></select>' +
       '<select id="fv" aria-label="Service"><option value="">All services</option><option value="package"' + (F.svc === 'package' ? ' selected' : '') + '>Complete Package</option>' + S.config.services.map(function (s) { return '<option value="' + s.key + '"' + (F.svc === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
       '<select id="fo" aria-label="Sort"><option value="updated">Recently updated</option><option value="created"' + (F.sort === 'created' ? ' selected' : '') + '>Newest first</option><option value="name"' + (F.sort === 'name' ? ' selected' : '') + '>Name A–Z</option><option value="balance"' + (F.sort === 'balance' ? ' selected' : '') + '>Highest balance</option></select>' +
       '</div><div class="table-wrap"><table class="data cards"><thead><tr><th>Client</th><th>Service</th><th>Application</th><th>Payment</th><th>Documents</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>' +
@@ -190,6 +191,7 @@
       if (!F.status && c.status === 'Draft' && !q) return false;
       if (F.pay === 'open') { if (!(c.totalEgp - c.paidEgp > 1 && c.status !== 'Draft')) return false; }
       else if (F.pay === 'proof') { if (!c.proofs.toCheck) return false; }
+      else if (F.pay === 'euro') { if (c.payMethod !== 'euro') return false; }
       else if (F.pay && c.paymentStatus !== F.pay) return false;
       if (F.svc === 'package' && c.package !== 'complete') return false;
       if (F.svc && F.svc !== 'package' && (c.services.indexOf(F.svc) < 0 || c.package === 'complete')) return false;
@@ -219,7 +221,7 @@
         '<td class="who"><b>' + esc(c.fullName) + (c.duplicateOf ? ' <span class="chip plain amber" title="Same email or WhatsApp as ' + esc(c.duplicateOf) + '">Possible duplicate</span>' : '') + '</b><span>' + esc(c.id) + ' · ' + esc(c.email) + '</span></td>' +
         '<td data-hide-sm>' + esc(svcNames(c.services)) + '</td>' +
         '<td>' + chip(c.status, STATUS_COLOR[c.status]) + '</td>' +
-        '<td>' + chip(c.paymentStatus, PAY_COLOR[c.paymentStatus]) + (c.proofs.toCheck ? ' <span class="chip blue plain">Screenshot to confirm</span>' : '') +
+        '<td>' + chip(c.paymentStatus, PAY_COLOR[c.paymentStatus]) + (c.proofs.toCheck ? ' <span class="chip blue plain">Screenshot to confirm</span>' : '') + (c.payMethod === 'euro' && c.paymentStatus !== 'Paid in Full' ? ' <span class="chip amber plain">Pays in € – contact</span>' : '') +
         (bal > 1 && c.paymentStatus !== 'Unpaid' ? '<div class="tiny muted num" style="margin-top:3px">' + VI.fmtEGP(bal) + ' left</div>' : '') + '</td>' +
         '<td data-hide-sm>' + docs + '</td>' +
         '<td data-hide-sm class="muted small nowrap">' + VI.fmtAgo(c.updated) + '</td></tr>';
@@ -261,6 +263,7 @@
       (c.dateOfBirth ? '<span>' + age(c.dateOfBirth) + ' yrs · ' + esc(c.gender) + '</span>' : '') + (c.city ? '<span>' + esc(c.city) + '</span>' : '') +
       '<span>Applied ' + VI.fmtDate(c.submittedAt || c.created) + '</span></div>' +
       '<div class="row" style="margin-top:12px">' + chip(c.status, STATUS_COLOR[c.status]) + chip(c.paymentStatus + (bal > 1 ? ' · ' + VI.fmtEGP(bal) + ' left' : ''), PAY_COLOR[c.paymentStatus]) +
+      (c.payMethod === 'euro' && c.paymentStatus !== 'Paid in Full' ? '<a href="#client/' + esc(c.id) + '/payments" class="chip amber">Wants to pay in euros – contact them</a>' : '') +
       (proofsToCheck ? '<a href="#client/' + esc(c.id) + '/payments" class="chip blue">' + proofsToCheck + ' InstaPay screenshot' + (proofsToCheck > 1 ? 's' : '') + ' to confirm</a>' : '') +
       (b.missing.length ? chip(b.missing.length + ' required document' + (b.missing.length > 1 ? 's' : '') + ' missing', 'amber') : '') +
       (b.duplicates.length ? '<span class="chip amber plain">Possible duplicate of ' + b.duplicates.map(function (d) { return '<a href="#client/' + esc(d.id) + '">' + esc(d.id) + '</a>'; }).join(', ') + '</span>' : '') + '</div>' +
@@ -303,6 +306,7 @@
       '<dt>Services</dt><dd>' + esc(S.config.services.filter(function (s) { return c.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (c.package ? ' ' + chip('Complete Package', 'green') : '') + '</dd>' +
       '<dt>Total fee</dt><dd class="num"><b>' + VI.fmtEGP(c.totalEgp) + '</b> <span class="muted small">(' + VI.fmtEUR(q.totalEur) + ')</span>' + (Math.abs(q.totalEgp - c.totalEgp) > 1 ? ' <span class="muted small">· list price ' + VI.fmtEGP(q.totalEgp) + '</span>' : '') + '</dd>' +
       '<dt>Paid (confirmed)</dt><dd class="num">' + VI.fmtEGP(c.paidEgp) + ' · ' + esc(c.paymentStatus) + '</dd>' +
+      '<dt>Payment method</dt><dd>' + (c.payMethod === 'euro' ? '<b>Euros (' + VI.fmtEUR(c.totalEur || q.totalEur) + ')</b> – contact the client with the euro payment details' : c.payMethod === 'instapay' ? 'InstaPay (EGP)' : '<span class="muted">—</span>') + '</dd>' +
       '<dt>Documents</dt><dd>' + (c.docsLater === 'yes' ? 'Uploading later from their account (ID front &amp; back required now)' : 'Uploaded with the application') + '</dd>' +
       '<dt>Policy accepted</dt><dd>' + (c.policyAcceptedAt ? VI.fmtDate(c.policyAcceptedAt, true) : '<span class="chip amber plain">Not yet</span>') + '</dd>' +
       '<dt>Created</dt><dd>' + VI.fmtDate(c.created, true) + ' · ' + esc(c.source || '') + '</dd>' +
@@ -574,6 +578,7 @@
       '<div class="card"><div class="s">Remaining balance</div><div class="v num" style="color:' + (bal > 1 ? 'var(--red)' : 'var(--green)') + '">' + VI.fmtEGP(Math.max(0, bal)) + '</div><div class="s">' +
       (bal > 1 ? 'Still to pay' : bal < -1 ? 'Overpaid by ' + VI.fmtEGP(-bal) : 'Settled') + '</div></div></div>' +
       '<div class="bar" aria-label="Paid ' + Math.round(pct) + '%"><i style="width:' + pct + '%"></i></div>' +
+      (c.payMethod === 'euro' && bal > 1 ? '<div class="callout warn" style="margin-bottom:16px"><b>This client chose to pay in euros (' + VI.fmtEUR(c.totalEur) + ').</b> Contact them with the euro payment details, then record the payment below with “Add payment” (currency EUR).' + (c.whatsapp ? ' <a class="btn wa sm" target="_blank" rel="noopener" href="' + esc(VI.waLink(c.whatsapp, 'Hello ' + (c.fullName || '').split(' ')[0] + ', this is Via Italia. You chose to pay in euros for your application ' + c.id + '. Here are the payment details: ')) + '">Message on WhatsApp</a>' : '') + '</div>' : '') +
       '<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>InstaPay screenshots from the client</h3></div>' +
       (proofs.length ? proofs.map(function (d) {
         var st = PROOF[d.status] || [d.status, 'gray'];
@@ -647,7 +652,7 @@
   function paymentModal(p) {
     var c = S.bundle.client;
     var isNew = !p || !p.id;
-    p = p || { date: VI.today(), currency: 'EGP', amount: '', rate: '', method: 'InstaPay', note: '' };
+    p = p || (c.payMethod === 'euro' ? { date: VI.today(), currency: 'EUR', amount: '', rate: (Number(c.totalEgp) > 0 && Number(c.totalEur) > 0 ? (Math.round(Number(c.totalEgp) / Number(c.totalEur) * 10000) / 10000) : ''), method: 'Bank Transfer', note: 'Paid in euros' } : { date: VI.today(), currency: 'EGP', amount: '', rate: '', method: 'InstaPay', note: '' });
     var form = document.createElement('form');
     form.className = 'grid-2';
     form.innerHTML =
