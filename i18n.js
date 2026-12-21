@@ -470,13 +470,66 @@
       el.setAttribute(a, t);
     });
   }
-  function policyNote(el) {
-    if (!el.classList || !el.classList.contains('policy-text') || el.previousElementSibling && el.previousElementSibling.classList.contains('policy-lang-note')) return;
+  /* ── Payment & Refund Policy in Arabic ──
+   * policy-ar.txt is the Arabic translation of the English policy saved in Admin → Settings.
+   * POLICY_EN is a fingerprint of the English text that was translated. If the English policy
+   * is changed later, the fingerprint no longer matches and the pop-up shows the English text
+   * (with a note) until policy-ar.txt is updated and POLICY_EN is set to the new fingerprint
+   * (VII18n.fingerprint(document.querySelector('.policy-text').textContent) in the console). */
+  var POLICY_EN = '1377e333';
+  var BASE = (document.currentScript && document.currentScript.src || '').replace(/[^\/]*$/, '');
+  var policyAr = null;
+  function loadPolicyAr() {
+    if (!policyAr) {
+      policyAr = fetch(BASE + 'policy-ar.txt', { cache: 'no-cache' }).then(function (r) {
+        if (!r.ok) throw new Error('missing');
+        return r.text();
+      }).catch(function () { policyAr = null; return null; });
+    }
+    return policyAr;
+  }
+  function fingerprint(text) {
+    var s = String(text).replace(/\s/g, ''), h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return ('0000000' + h.toString(16)).slice(-8);
+  }
+  function note(text) {
     var n = document.createElement('div');
     n.className = 'callout info policy-lang-note';
     n.setAttribute('translate', 'no');
-    n.textContent = 'النص الرسمي لهذه السياسة باللغة الإنجليزية. للاستفسار عن أي بند، تواصل مع Via Italia.';
-    el.parentNode.insertBefore(n, el);
+    n.textContent = text;
+    return n;
+  }
+  function policyNote(el) {
+    if (!el.classList || !el.classList.contains('policy-text') || el.classList.contains('policy-text-ar') || el.hasAttribute('data-ar')) return;
+    el.setAttribute('data-ar', 'pending');
+    if (fingerprint(el.textContent) !== POLICY_EN) {
+      el.parentNode.insertBefore(note('النص الرسمي لهذه السياسة باللغة الإنجليزية. للاستفسار عن أي بند، تواصل مع Via Italia.'), el);
+      return;
+    }
+    loadPolicyAr().then(function (ar) {
+      if (!active || !el.isConnected) return;
+      if (!ar) { el.parentNode.insertBefore(note('النص الرسمي لهذه السياسة باللغة الإنجليزية. للاستفسار عن أي بند، تواصل مع Via Italia.'), el); return; }
+      var box = document.createElement('div');
+      box.className = 'policy-text policy-text-ar';
+      box.setAttribute('translate', 'no');
+      box.textContent = isolate(ar.trim());
+      var n = note('هذه ترجمة عربية لسياسة الدفع والاسترداد. النص الإنجليزي هو النص الرسمي، ويُعتمد عند وجود أي اختلاف. ');
+      var sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'link-btn';
+      sw.textContent = 'عرض النص الإنجليزي';
+      sw.onclick = function () {
+        var showEn = el.hidden;
+        el.hidden = !showEn; box.hidden = showEn;
+        sw.textContent = showEn ? 'عرض الترجمة العربية' : 'عرض النص الإنجليزي';
+      };
+      n.appendChild(sw);
+      el.hidden = true;
+      el.setAttribute('data-ar', 'shown');
+      el.parentNode.insertBefore(n, el);
+      el.parentNode.insertBefore(box, el);
+    });
   }
   function walk(node) {
     if (node.nodeType === 3) return doText(node);
@@ -506,6 +559,7 @@
   function start() {
     active = true;
     setDir('ar');
+    loadPolicyAr();
     walk(root);
     if (!observer) observer = new MutationObserver(onMutations);
     observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
@@ -518,6 +572,8 @@
     attrs.forEach(function (a) { if (a[0].getAttribute(a[1]) === a[3]) a[0].setAttribute(a[1], a[2]); });
     attrs = [];
     document.querySelectorAll('.policy-lang-note').forEach(function (n) { n.remove(); });
+    document.querySelectorAll('.policy-text-ar').forEach(function (n) { n.remove(); });
+    document.querySelectorAll('.policy-text[data-ar]').forEach(function (n) { n.hidden = false; n.removeAttribute('data-ar'); });
     setDir('en');
   }
 
@@ -560,5 +616,5 @@
     paintButton();
   });
 
-  window.VII18n = { setLang: setLang, t: T, active: function () { return active; } };
+  window.VII18n = { setLang: setLang, t: T, fingerprint: fingerprint, active: function () { return active; } };
 })();

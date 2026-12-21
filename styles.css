@@ -550,3 +550,6 @@ html.i18n-wait body { visibility: hidden; }
 [dir="rtl"] .ref, [dir="rtl"] span.num, [dir="rtl"] b.num, [dir="rtl"] .fname { direction: ltr; unicode-bidi: isolate; }
 #priceLine .num { white-space: nowrap; }
 .policy-lang-note { margin-bottom: 14px; }
+.policy-text-ar { white-space: pre-line; }
+.policy-lang-note .link-btn { font-size: inherit; }
+[dir="rtl"] .policy-text:not(.policy-text-ar) { direction: ltr; text-align: left; }
