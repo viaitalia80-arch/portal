@@ -28,6 +28,7 @@
   <div class="apply-layout">
     <div>
       <div class="acct-bar" id="acctBar"></div>
+      <div id="timeline"></div>
       <nav class="stepper" id="stepper" aria-label="Application steps"></nav>
       <form class="card step-card" id="stepCard" novalidate></form>
     </div>
@@ -100,7 +101,7 @@
   function stepIndex(key) { return STEPS.map(function (s) { return s.key; }).indexOf(key); }
   var state = {
     step: 0, maxStep: 0, services: [], fields: {}, auth: readLS(LS_AUTH), docs: [], policy: false, status: 'Draft', submitted: null, busy: false,
-    docsLater: false, payMethod: 'instapay', hasAccount: false, username: '', account: { username: '', password: '', password2: '' }, totalEgp: null, paidEgp: 0, paymentStatus: 'Unpaid'
+    timeline: [], docsLater: false, payMethod: 'instapay', hasAccount: false, username: '', account: { username: '', password: '', password2: '' }, totalEgp: null, paidEgp: 0, paymentStatus: 'Unpaid'
   };
   var uploading = {};
 
@@ -141,6 +142,7 @@
       state.username = r.username || '';
       state.paidEgp = r.paidEgp;
       state.paymentStatus = r.paymentStatus;
+      state.timeline = r.timeline || [];
       if (r.status !== 'Draft') {
         state.docsLater = r.docsLater;
         if (r.payMethod) state.payMethod = r.payMethod === 'euro' ? 'euro' : 'instapay';
@@ -161,6 +163,24 @@
     }
   }
   if (!state.fields.nationality) state.fields.nationality = 'Egyptian';
+
+  function lang() { return window.VII18n && VII18n.active() ? 'ar' : 'en'; }
+
+  /* ── Progress timeline (after the application is submitted) ── */
+  function renderTimeline() {
+    var box = document.getElementById('timeline');
+    var steps = state.timeline || [];
+    if (state.status === 'Draft' || !steps.length || state.submitted) { box.innerHTML = ''; return; }
+    var next = -1;
+    steps.forEach(function (st, i) { if (!st.done && next < 0) next = i; });
+    var done = steps.filter(function (st) { return st.done; }).length;
+    box.innerHTML = '<div class="card track"><div class="card-pad"><div class="row"><h3 style="margin:0">Your progress</h3><span class="spacer"></span>' +
+      '<span class="muted small"><span class="num">' + done + ' / ' + steps.length + '</span></span></div><ol class="track-list">' +
+      steps.map(function (st, i) {
+        var when = st.done ? '<span class="d" translate="no">' + esc(new Date(st.done.length === 10 ? st.done + 'T12:00:00' : st.done).toLocaleDateString(lang() === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) + '</span>' : (i === next ? '<span class="d">Next step</span>' : '');
+        return '<li class="' + (st.done ? 'done' : i === next ? 'next' : '') + '"><span class="dot">' + (st.done ? '✓' : i + 1) + '</span><span class="t">' + esc(st.name) + '</span>' + when + '</li>';
+      }).join('') + '</ol></div></div>';
+  }
 
   function saveDraft() { writeLS(LS_DRAFT, { fields: state.fields, services: state.services, step: state.step, docsLater: state.docsLater, payMethod: state.payMethod }); }
 
@@ -344,6 +364,7 @@
 
   function render() {
     renderAcct();
+    renderTimeline();
     renderStepper();
     renderSummary();
     var card = document.getElementById('stepCard');
@@ -400,7 +421,7 @@
       btn.disabled = true; btn.textContent = 'Saving…';
       state.busy = true;
       try {
-        var payload = Object.assign({ fields: pick(state.fields), services: state.services }, state.auth || {});
+        var payload = Object.assign({ fields: pick(state.fields), services: state.services, lang: lang() }, state.auth || {});
         if (!state.hasAccount && key === 'contact') payload.account = { username: state.account.username.trim(), password: state.account.password };
         var res = await VI.api('start', payload);
         state.auth = res.csession ? { id: res.id, csession: res.csession } : { id: res.id, token: res.token };
@@ -645,7 +666,7 @@
     state.busy = true;
     try {
       var res = await VI.api('submit', Object.assign({
-        fields: pick(state.fields), services: state.services, policyAccepted: true, docsLater: state.docsLater, payMethod: state.payMethod
+        fields: pick(state.fields), services: state.services, policyAccepted: true, docsLater: state.docsLater, payMethod: state.payMethod, lang: lang()
       }, state.auth));
       state.submitted = res;
       state.status = res.status;

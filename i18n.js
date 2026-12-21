@@ -217,6 +217,7 @@
     'Reference:': 'الرقم المرجعي:',
     'Unpaid': 'غير مدفوع',
     'Partially Paid': 'مدفوع جزئياً',
+    'Partial': 'مدفوع جزئياً',
     'Paid in Full': 'مدفوع بالكامل',
 
     /* Application: step intros and buttons */
@@ -363,6 +364,35 @@
     'Use a password of at least 8 characters.': 'استخدم كلمة مرور من 8 أحرف على الأقل.',
     'This username is already taken. Choose another one, or sign in to your account.': 'اسم المستخدم هذا مستخدم بالفعل. اختر اسماً آخر، أو سجّل الدخول إلى حسابك.',
     'This application link is no longer valid. Please contact Via Italia for a new link.': 'رابط الطلب هذا لم يعد صالحاً. يرجى التواصل مع Via Italia للحصول على رابط جديد.',
+
+    /* Progress timeline */
+    'Your progress': 'مراحل طلبك',
+    'Next step': 'الخطوة التالية',
+    'Application received': 'تم استلام الطلب',
+    'Documents checked': 'تمت مراجعة المستندات',
+    'Applied to universities': 'تم التقديم للجامعات',
+    'Admission letter received': 'تم استلام خطاب القبول',
+    'Scholarship application submitted': 'تم تقديم طلب المنحة',
+    'Scholarship granted': 'تم الحصول على المنحة',
+    'Visa appointment booked': 'تم حجز موعد التأشيرة',
+    'Visa granted': 'تم منح التأشيرة',
+
+    /* Password reset */
+    'Reset it by email': 'أعد تعيينها عبر البريد الإلكتروني',
+    'No access to your email? Contact Via Italia and we will help you.': 'لا يمكنك الوصول إلى بريدك؟ تواصل مع Via Italia وسنساعدك.',
+    'No access to your email?': 'لا يمكنك الوصول إلى بريدك؟',
+    'and we will help you.': 'وسنساعدك.',
+    'Reset your password': 'إعادة تعيين كلمة المرور',
+    'Enter your username or the email you used in your application. We will email you a link to choose a new password.': 'أدخل اسم المستخدم أو البريد الإلكتروني الذي استخدمته في طلبك. سنرسل لك رابطاً لاختيار كلمة مرور جديدة.',
+    'Send reset link': 'أرسل رابط إعادة التعيين',
+    '← Back to sign in': '→ العودة لتسجيل الدخول',
+    'Enter your username or email.': 'أدخل اسم المستخدم أو البريد الإلكتروني.',
+    'If an account matches, we sent an email with a reset link. It works for 1 hour. Check your spam folder too.': 'إذا وُجد حساب مطابق، فقد أرسلنا رسالة تحتوي على رابط إعادة التعيين. الرابط صالح لمدة ساعة. تحقق من مجلد الرسائل غير المرغوب فيها أيضاً.',
+    'Choose a new password': 'اختر كلمة مرور جديدة',
+    'New password': 'كلمة المرور الجديدة',
+    'Save new password': 'حفظ كلمة المرور الجديدة',
+    'Password saved. You are signed in.': 'تم حفظ كلمة المرور. تم تسجيل دخولك.',
+    'This reset link has expired or was already used. Please ask for a new one.': 'انتهت صلاحية رابط إعادة التعيين أو تم استخدامه من قبل. يرجى طلب رابط جديد.',
 
     /* Preview mode only */
     'Preview mode.': 'وضع المعاينة.',

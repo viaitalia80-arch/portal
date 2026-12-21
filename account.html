@@ -35,7 +35,29 @@
         <button class="btn primary block lg" type="submit">Sign in</button>
       </div>
       <p class="small" style="margin-top:18px">New client? <a href="apply.html">Start your application</a> and create your account there.</p>
-      <p class="small muted" id="forgot">Forgot your password? Contact Via Italia and we will send you a new one.</p>
+      <p class="small" style="margin-bottom:6px">Forgot your password? <button type="button" class="link-btn small" id="forgotBtn">Reset it by email</button></p>
+      <p class="small muted" id="forgot">No access to your email? Contact Via Italia and we will help you.</p>
+    </form>
+
+    <form class="card login-card hidden" id="forgotForm" novalidate>
+      <h1 style="font-size:1.5rem">Reset your password</h1>
+      <p class="muted small">Enter your username or the email you used in your application. We will email you a link to choose a new password.</p>
+      <div id="fmsg"></div>
+      <div class="stack">
+        <div class="field"><label for="fid">Username or email</label><input id="fid" name="identifier" autocomplete="username" autocapitalize="none" required></div>
+        <button class="btn primary block lg" type="submit">Send reset link</button>
+      </div>
+      <p class="small" style="margin-top:18px"><button type="button" class="link-btn small" data-back>← Back to sign in</button></p>
+    </form>
+
+    <form class="card login-card hidden" id="resetForm" novalidate>
+      <h1 style="font-size:1.5rem">Choose a new password</h1>
+      <p class="muted small">Use at least 8 characters.</p>
+      <div class="stack">
+        <div class="field"><label for="np1">New password</label><input id="np1" name="password" type="password" autocomplete="new-password" required></div>
+        <div class="field"><label for="np2">Repeat password</label><input id="np2" name="password2" type="password" autocomplete="new-password" required></div>
+        <button class="btn primary block lg" type="submit">Save new password</button>
+      </div>
     </form>
   </div>
 </main>
@@ -53,8 +75,8 @@
 
   VI.config().then(function (config) {
     if (config.whatsappNumber) {
-      document.getElementById('forgot').innerHTML = 'Forgot your password? <a target="_blank" rel="noopener" href="' +
-        VI.esc(VI.waLink(config.whatsappNumber, 'Hello Via Italia, I forgot the password of my application account.')) + '">Message us on WhatsApp</a> and we will send you a new one.';
+      document.getElementById('forgot').innerHTML = 'No access to your email? <a target="_blank" rel="noopener" href="' +
+        VI.esc(VI.waLink(config.whatsappNumber, 'Hello Via Italia, I forgot the password of my application account.')) + '">Message us on WhatsApp</a> and we will help you.';
     }
   }).catch(function () { /* the login still works */ });
 
@@ -75,7 +97,59 @@
       btn.disabled = false; btn.textContent = 'Sign in';
     }
   };
-  form.username.focus();
+  /* ── Password reset by email ── */
+  var forgotForm = document.getElementById('forgotForm');
+  var resetForm = document.getElementById('resetForm');
+  function show(f) {
+    [form, forgotForm, resetForm].forEach(function (x) { x.classList.toggle('hidden', x !== f); });
+    var i = f.querySelector('input'); if (i) i.focus();
+  }
+  function lang() { return window.VII18n && VII18n.active() ? 'ar' : 'en'; }
+  document.getElementById('forgotBtn').onclick = function () {
+    forgotForm.identifier.value = form.username.value.trim();
+    document.getElementById('fmsg').innerHTML = '';
+    show(forgotForm);
+  };
+  forgotForm.querySelector('[data-back]').onclick = function () { show(form); };
+  forgotForm.onsubmit = async function (e) {
+    e.preventDefault();
+    var id = forgotForm.identifier.value.trim();
+    if (!id) return VI.toast('Enter your username or email.', 'error');
+    var btn = forgotForm.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      await VI.api('clientResetRequest', { identifier: id, lang: lang() });
+      document.getElementById('fmsg').innerHTML = '<div class="callout ok" style="margin-bottom:14px">If an account matches, we sent an email with a reset link. It works for 1 hour. Check your spam folder too.</div>';
+    } catch (err) { VI.toast(err.message, 'error'); }
+    btn.disabled = false; btn.textContent = 'Send reset link';
+  };
+  var resetToken = params.get('reset');
+  if (resetToken) {
+    history.replaceState(null, '', 'account.html');
+    show(resetForm);
+    resetForm.onsubmit = async function (e) {
+      e.preventDefault();
+      var a = resetForm.password.value, b = resetForm.password2.value;
+      if (a.length < 8) return VI.toast('Use at least 8 characters.', 'error');
+      if (a !== b) return VI.toast('The passwords do not match.', 'error');
+      var btn = resetForm.querySelector('[type=submit]');
+      btn.disabled = true; btn.textContent = 'Saving…';
+      try {
+        var res = await VI.api('clientResetPassword', { token: resetToken, password: a });
+        try {
+          localStorage.setItem(LS_AUTH, JSON.stringify({ id: res.id, csession: res.csession }));
+          localStorage.removeItem('vi-application-draft');
+        } catch (x) { /* private mode */ }
+        VI.toast('Password saved. You are signed in.', 'ok');
+        setTimeout(function () { location.href = 'apply.html'; }, 900);
+      } catch (err) {
+        VI.toast(err.message, 'error');
+        btn.disabled = false; btn.textContent = 'Save new password';
+      }
+    };
+  } else {
+    form.username.focus();
+  }
 })();
 </script>
 </body>

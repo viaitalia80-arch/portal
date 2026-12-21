@@ -36,7 +36,9 @@
 
   async function call(action, payload) {
     try {
-      return await VI.api(action, Object.assign({ session: S.auth && S.auth.session }, payload || {}));
+      var res = await VI.api(action, Object.assign({ session: S.auth && S.auth.session }, payload || {}));
+      if (res && res.notice && res.client) S.notice = Object.assign({ clientId: res.client.id }, res.notice);
+      return res;
     } catch (err) {
       if (err.code === 'AUTH') { signOut(true); }
       throw err;
@@ -98,6 +100,7 @@
       '<aside class="admin-side" id="side">' +
       '<a class="brand" href="#clients"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Admin</small></span></a>' +
       '<a class="side-link" data-nav="clients" href="#clients">👥 Clients <span class="count" id="navCount"></span></a>' +
+      '<a class="side-link" data-nav="reports" href="#reports">📊 Reports</a>' +
       '<a class="side-link" data-nav="settings" href="#settings">⚙️ Settings</a>' +
       '<a class="side-link" href="index.html" target="_blank" rel="noopener">↗ View website</a>' +
       '<div class="side-foot">Signed in as<b>' + esc(S.auth.name || S.auth.username) + '</b><button class="link-btn small" id="signOut" style="color:#cfe5d7">Sign out</button></div>' +
@@ -130,6 +133,7 @@
     var h = location.hash.replace(/^#/, '').split('/');
     if (h[0] === 'client' && h[1]) return showClient(decodeURIComponent(h[1]), h[2] || 'overview');
     if (h[0] === 'settings') return showSettings();
+    if (h[0] === 'reports') return showReports();
     return showClients();
   }
 
@@ -162,12 +166,13 @@
       kpi(list.filter(function (c) { return c.status === 'Documents Missing'; }).length, 'Documents missing', { status: 'Documents Missing' }) +
       kpi(list.filter(function (c) { return c.proofs.toCheck > 0; }).length, 'Payments to confirm', { pay: 'proof' }) +
       kpi(list.filter(function (c) { return c.status !== 'Draft' && c.payMethod === 'euro' && c.paymentStatus !== 'Paid in Full'; }).length, 'To contact: pays in €', { pay: 'euro' }) +
+      kpi(list.filter(isLate).length, 'Unpaid after 7 days', { pay: 'late' }) +
       kpi(list.filter(function (c) { return c.paymentStatus === 'Paid in Full'; }).length, 'Paid in full', { pay: 'Paid in Full' }) +
       kpi(VI.fmtEGP(outstanding), 'Outstanding balance', { pay: 'open' }) +
       '</div><div class="card"><div class="filters">' +
       '<div class="search"><label class="sr-only" for="fq">Search clients</label><input type="search" id="fq" placeholder="Search name, email, phone or VI-number" value="' + esc(F.q) + '"></div>' +
       '<select id="fs" aria-label="Status"><option value="">All statuses</option>' + S.meta.statuses.map(function (s) { return '<option' + (F.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
-      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option><option value="proof"' + (F.pay === 'proof' ? ' selected' : '') + '>InstaPay screenshot to confirm</option><option value="euro"' + (F.pay === 'euro' ? ' selected' : '') + '>Wants to pay in euros</option></select>' +
+      '<select id="fp" aria-label="Payment"><option value="">All payments</option>' + ['Unpaid', 'Partial', 'Paid in Full'].map(function (s) { return '<option' + (F.pay === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '<option value="open"' + (F.pay === 'open' ? ' selected' : '') + '>Balance remaining</option><option value="proof"' + (F.pay === 'proof' ? ' selected' : '') + '>InstaPay screenshot to confirm</option><option value="euro"' + (F.pay === 'euro' ? ' selected' : '') + '>Wants to pay in euros</option><option value="late"' + (F.pay === 'late' ? ' selected' : '') + '>Unpaid after 7 days</option></select>' +
       '<select id="fv" aria-label="Service"><option value="">All services</option><option value="package"' + (F.svc === 'package' ? ' selected' : '') + '>Complete Package</option>' + S.config.services.map(function (s) { return '<option value="' + s.key + '"' + (F.svc === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
       '<select id="fo" aria-label="Sort"><option value="updated">Recently updated</option><option value="created"' + (F.sort === 'created' ? ' selected' : '') + '>Newest first</option><option value="name"' + (F.sort === 'name' ? ' selected' : '') + '>Name A–Z</option><option value="balance"' + (F.sort === 'balance' ? ' selected' : '') + '>Highest balance</option></select>' +
       '</div><div class="table-wrap"><table class="data cards"><thead><tr><th>Client</th><th>Service</th><th>Application</th><th>Payment</th><th>Documents</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>' +
@@ -178,6 +183,12 @@
     var bind = function (id, key, ev) { document.getElementById(id).addEventListener(ev || 'change', function (e) { S.filters[key] = e.target.value; renderRows(); }); };
     bind('fq', 'q', 'input'); bind('fs', 'status'); bind('fp', 'pay'); bind('fv', 'svc'); bind('fo', 'sort');
     renderRows();
+  }
+
+  // Policy section 3.1: the fee is due within 7 days of the order.
+  function isLate(c) {
+    if (['Draft', 'Withdrawn', 'Visa Approved', 'Visa Rejected'].indexOf(c.status) >= 0 || !c.submittedAt) return false;
+    return c.paymentStatus !== 'Paid in Full' && c.totalEgp - c.paidEgp > 1 && Date.now() - new Date(c.submittedAt).getTime() >= 7 * 86400000;
   }
 
   function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
@@ -192,6 +203,7 @@
       if (F.pay === 'open') { if (!(c.totalEgp - c.paidEgp > 1 && c.status !== 'Draft')) return false; }
       else if (F.pay === 'proof') { if (!c.proofs.toCheck) return false; }
       else if (F.pay === 'euro') { if (c.payMethod !== 'euro') return false; }
+      else if (F.pay === 'late') { if (!isLate(c)) return false; }
       else if (F.pay && c.paymentStatus !== F.pay) return false;
       if (F.svc === 'package' && c.package !== 'complete') return false;
       if (F.svc && F.svc !== 'package' && (c.services.indexOf(F.svc) < 0 || c.package === 'complete')) return false;
@@ -274,7 +286,9 @@
       '<div class="tabs" role="tablist">' +
       [['overview', 'Overview', ''], ['documents', 'Documents', toReview ? '<span class="c warn">' + toReview + '</span>' : (b.missing.length ? '<span class="c warn">!</span>' : '')], ['payments', 'Payments', proofsToCheck ? '<span class="c warn">' + proofsToCheck + '</span>' : '<span class="c">' + b.payments.length + '</span>'], ['notes', 'Notes', '<span class="c">' + b.notes.length + '</span>']]
         .map(function (t) { return '<button role="tab" data-tab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + t[2] + '</button>'; }).join('') +
-      '</div><div id="tabBody"></div>';
+      '</div>' + noticeHtml(c) + '<div id="tabBody"></div>';
+    var nx = document.getElementById('noticeX');
+    if (nx) nx.onclick = function () { S.notice = null; document.getElementById('notice').remove(); };
     view.querySelectorAll('[data-tab]').forEach(function (t) {
       t.onclick = function () { history.replaceState(null, '', '#client/' + encodeURIComponent(c.id) + '/' + t.getAttribute('data-tab')); renderClient(t.getAttribute('data-tab')); };
     });
@@ -285,6 +299,22 @@
     document.getElementById('linkBtn').onclick = function () { uploadLinkModal(); };
     var body = document.getElementById('tabBody');
     ({ overview: tabOverview, documents: tabDocuments, payments: tabPayments, notes: tabNotes }[tab] || tabOverview)(body);
+  }
+
+  /* After an action: what the client was told by email, plus the same message for WhatsApp. */
+  function noticeHtml(c) {
+    var n = S.notice;
+    if (!n || n.clientId !== c.id) return '';
+    var line = {
+      sent: '✉️ Email sent to ' + esc(n.to) + ': “' + esc(n.subject) + '”',
+      queued: '✉️ The client gets one email listing the documents you approve (sent within 10 minutes).',
+      off: 'Emails to clients are turned off in Settings.',
+      'no-email': 'This client has no email address, so no email was sent.',
+      failed: '⚠️ The email could not be sent. Tell the client on WhatsApp instead.'
+    }[n.email] || '';
+    return '<div class="callout ' + (n.email === 'failed' ? 'warn' : 'info') + ' notice-bar" id="notice"><span>' + line + '</span><span class="spacer"></span>' +
+      (n.whatsapp ? '<a class="btn wa sm" target="_blank" rel="noopener" href="' + esc(VI.waLink(n.whatsapp, n.text)) + '">Also send on WhatsApp</a>' : '') +
+      '<button class="icon-btn" id="noticeX" aria-label="Dismiss" title="Dismiss">✕</button></div>';
   }
 
   function kv(keys) {
@@ -314,13 +344,68 @@
       '<div class="card"><div class="card-head"><h3>Client account</h3><span class="spacer"></span><button class="btn ghost sm" id="resetPw">' + (c.hasAccount ? 'Reset password' : 'Create login') + '</button></div><dl class="kv">' +
       '<dt>Username</dt><dd>' + (c.username ? '<b>' + esc(c.username) + '</b>' : '<span class="muted">No account yet</span>') + '</dd>' +
       '<dt>Sign-in page</dt><dd><a href="account.html" target="_blank" rel="noopener">account.html</a></dd></dl></div>' +
-      '</div><div class="stack"><div class="card"><div class="card-head"><h3>Academic background &amp; goals</h3><span class="spacer"></span><button class="btn ghost sm" data-edit="academic">Edit</button></div>' + kv(GROUPS.academic) + '</div>' +
+      '</div><div class="stack">' + progressCard(c) + '<div class="card"><div class="card-head"><h3>Academic background &amp; goals</h3><span class="spacer"></span><button class="btn ghost sm" data-edit="academic">Edit</button></div>' + kv(GROUPS.academic) + '</div>' +
       '<div class="card"><div class="card-head"><h3>Latest notes</h3><span class="spacer"></span><a class="small" href="#client/' + esc(c.id) + '/notes">All notes</a></div>' +
-      (S.bundle.notes.slice(0, 3).map(noteHtml).join('') || '<div class="empty small">No notes yet.</div>') + '</div></div></div>';
+      (S.bundle.notes.slice(0, 3).map(noteHtml).join('') || '<div class="empty small">No notes yet.</div>') + '</div></div></div>' +
+      '<div class="row-end" style="margin-top:22px"><button class="btn danger sm" id="delClient">Delete this client…</button></div>';
     body.querySelectorAll('[data-edit]').forEach(function (btn) { btn.onclick = function () { editFields(btn.getAttribute('data-edit')); }; });
     bindNoteDelete(body);
     document.getElementById('editSvc').onclick = editServices;
     document.getElementById('resetPw').onclick = resetClientPassword;
+    document.getElementById('delClient').onclick = deleteClient;
+    bindProgress(body);
+  }
+
+  /* Progress steps the client sees in their account */
+  function progressCard(c) {
+    var steps = c.timeline || [];
+    if (!steps.length) return '';
+    var draft = c.status === 'Draft';
+    return '<div class="card"><div class="card-head"><h3>Progress (the client sees this)</h3></div><div class="card-pad progress-steps">' +
+      (draft ? '<p class="small muted" style="margin:0 0 8px">The client has not submitted yet.</p>' : '') +
+      steps.map(function (st) {
+        var auto = st.key === 'received';
+        return '<label class="check' + (auto ? ' auto' : '') + '"><input type="checkbox" data-step="' + st.key + '"' + (st.done ? ' checked' : '') + (auto || draft ? ' disabled' : '') + '>' +
+          '<span>' + esc(st.name) + (st.done ? ' <span class="muted small">· ' + VI.fmtDate(st.done) + '</span>' : '') + (auto ? ' <span class="tiny muted">(automatic)</span>' : '') + '</span></label>';
+      }).join('') +
+      '<p class="tiny muted" style="margin:8px 0 0">Ticking a step emails the client and shows it in their account.</p></div></div>';
+  }
+  function bindProgress(body) {
+    body.querySelectorAll('[data-step]').forEach(function (cb) {
+      cb.onchange = async function () {
+        var c = S.bundle.client;
+        cb.disabled = true;
+        try {
+          S.bundle = await call('adminTimeline', { clientId: c.id, key: cb.getAttribute('data-step'), done: cb.checked });
+          S.list = null;
+          VI.toast(cb.checked ? 'Step marked done.' : 'Step unticked.', 'ok');
+          renderClient('overview');
+        } catch (err) { VI.toast(err.message, 'error'); cb.checked = !cb.checked; cb.disabled = false; }
+      };
+    });
+  }
+
+  function deleteClient() {
+    var c = S.bundle.client;
+    var body = document.createElement('div');
+    body.className = 'stack';
+    body.innerHTML = '<div class="callout warn"><b>This permanently deletes ' + esc(c.fullName || c.id) + ' (' + esc(c.id) + ')</b>: their row in the database, all document and payment records and notes. Their Drive folder goes to the Drive trash (recoverable there for 30 days). This cannot be undone here.</div>' +
+      '<div class="field"><label for="delId">Type <b>' + esc(c.id) + '</b> to confirm</label><input id="delId" autocomplete="off"></div>';
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn danger" data-s>Delete permanently</button>';
+    var d = VI.modal({ title: 'Delete client', body: body, footer: foot });
+    foot.querySelector('[data-x]').onclick = function () { d.close(); };
+    foot.querySelector('[data-s]').onclick = async function (e) {
+      e.target.disabled = true;
+      try {
+        await call('adminDeleteClient', { clientId: c.id, confirm: body.querySelector('#delId').value });
+        d.close();
+        S.bundle = null; S.list = null; S.notice = null;
+        VI.toast(c.id + ' deleted.', 'ok');
+        location.hash = 'clients';
+      } catch (err) { VI.toast(err.message, 'error'); e.target.disabled = false; }
+    };
   }
 
   function resetClientPassword() {
@@ -506,7 +591,7 @@
 
   function reupload(docId, tname) {
     var body = document.createElement('div');
-    body.innerHTML = '<div class="field"><label for="why">What should the client fix?</label><textarea id="why" rows="3" placeholder="For example: the page is cut off, please scan all pages in one PDF."></textarea><span class="hint">The client sees this note when they open their upload link.</span></div>';
+    body.innerHTML = '<div class="field"><label for="why">What should the client fix?</label><textarea id="why" rows="3" placeholder="For example: the page is cut off, please scan all pages in one PDF."></textarea><span class="hint">The client gets this note by email and sees it in their account.</span></div>';
     var foot = document.createElement('div');
     foot.className = 'row-end';
     foot.innerHTML = '<button class="btn ghost" data-x>Cancel</button><button class="btn danger" data-s>Request re-upload</button>';
@@ -521,8 +606,6 @@
         S.list = null;
         d.close();
         renderClient('documents');
-        var c = S.bundle.client;
-        uploadLinkModal('Hello ' + (c.fullName || '').split(' ')[0] + ', please upload a new ' + tname + ' for your Via Italia application ' + c.id + '.\nReason: ' + why + '\n\nUpload it here:');
       } catch (err) { VI.toast(err.message, 'error'); }
     };
   }
@@ -600,7 +683,9 @@
             '<td class="small" style="max-width:220px">' + esc(p.note) + '</td>' +
             '<td class="nowrap"><button class="icon-btn" title="Edit" aria-label="Edit payment" data-ep="' + p.id + '">✎</button><button class="icon-btn" title="Delete" aria-label="Delete payment" data-dp="' + p.id + '">🗑</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty">No payments recorded yet.</div>') +
-      '</div><p class="tiny muted" style="margin-top:10px">Confirming a screenshot records it as an InstaPay payment. Payments in EUR are credited in EGP at the rate you enter.</p>';
+      '</div><p class="tiny muted" style="margin-top:10px">Confirming a screenshot records it as an InstaPay payment. Payments in EUR are credited in EGP at the rate you enter.</p>' +
+      refundCard(b);
+    bindRefund(b);
     document.getElementById('addPay').onclick = function () { paymentModal(null); };
     document.getElementById('editFee').onclick = editServices;
     body.querySelectorAll('[data-ep]').forEach(function (x) { x.onclick = function () { paymentModal(b.payments.filter(function (p) { return p.id === x.getAttribute('data-ep'); })[0]); }; });
@@ -628,6 +713,74 @@
     });
     body.querySelectorAll('[data-view]').forEach(function (x) { x.onclick = function () { previewFile(x.getAttribute('data-view'), x.getAttribute('data-name')); }; });
     body.querySelectorAll('[data-rc]').forEach(function (x) { x.onclick = function () { receiptPicker(x.getAttribute('data-rc')); }; });
+  }
+
+  /* Refund calculator – figures from the Payment & Refund Policy (sections 1.2, 6 and 9). */
+  var REFUND = {
+    university: { fee: [100, 6400], base: [400, 25600] },
+    scholarship: { fee: [100, 6400], base: [400, 25600] },
+    visa: { fee: [250, 16000], base: [250, 16000] },
+    package: { fee: [300, 18000], base: [1000, 59000] }
+  };
+  var SCENARIOS = [
+    { k: 'cancel14', label: 'Client cancels within 14 days of payment', pct: 1, all: true, sec: '9.1' },
+    { k: 'cancel30', label: 'Client cancels from day 15 to day 30', pct: 0.25, all: true, sec: '9.2' },
+    { k: 'cancelLate', label: 'Client cancels after 30 days', pct: 0, all: true, sec: '9.3' },
+    { k: 'noAcceptance', label: 'No university acceptance letter obtained', pct: 1, svc: 'university', sec: '6.1' },
+    { k: 'noScholarship', label: 'Guaranteed scholarship not obtained', pct: 1, svc: 'scholarship', sec: '6.2' },
+    { k: 'visaRejected', label: 'Visa rejected, all instructions followed (same-day notice)', pct: 0.5, svc: 'visa', sec: '6.3' },
+    { k: 'visaFault', label: 'Visa rejected because instructions were not followed', pct: 0, svc: 'visa', sec: '7.1' }
+  ];
+  function refundParts(c, sc) {
+    var pkg = c.package === 'complete' || c.services.length === S.config.services.length;
+    var keys = pkg ? ['package'] : c.services.filter(function (k) { return sc.all || k === sc.svc; });
+    var sum = function (what, i) { return keys.reduce(function (s, k) { return s + REFUND[k][what][i]; }, 0); };
+    return { base: [sum('base', 0), sum('base', 1)], fee: [sum('fee', 0), sum('fee', 1)] };
+  }
+  function refundCard(b) {
+    var c = b.client;
+    var list = SCENARIOS.filter(function (sc) { return sc.all || c.services.indexOf(sc.svc) >= 0; });
+    var first = b.payments.map(function (p) { return p.date; }).sort()[0];
+    var days = first ? Math.floor((Date.now() - new Date(first + 'T12:00:00').getTime()) / 86400000) : null;
+    var guess = days == null ? 'cancel14' : days <= 14 ? 'cancel14' : days <= 30 ? 'cancel30' : 'cancelLate';
+    return '<div class="card" style="margin-top:16px"><div class="card-head"><h3>Refund calculator</h3></div><div class="card-pad stack">' +
+      '<div class="field"><label for="rfSc">Situation</label><select id="rfSc">' + list.map(function (sc) { return '<option value="' + sc.k + '"' + (sc.k === guess ? ' selected' : '') + '>' + esc(sc.label) + ' (policy ' + sc.sec + ')</option>'; }).join('') + '</select>' +
+      '<span class="hint">' + (first ? 'First payment on ' + VI.fmtDate(first) + ' – ' + days + ' day' + (days === 1 ? '' : 's') + ' ago.' : 'No payment recorded yet.') + '</span></div>' +
+      '<div id="rfOut"></div></div></div>';
+  }
+  function bindRefund(b) {
+    var sel = document.getElementById('rfSc');
+    if (!sel) return;
+    var c = b.client;
+    var eur = b.payments.filter(function (p) { return p.currency === 'EUR'; }).length;
+    var egp = b.payments.length - eur;
+    function upd() {
+      var sc = SCENARIOS.filter(function (x) { return x.k === sel.value; })[0];
+      var r = refundParts(c, sc);
+      var amt = [r.base[0] * sc.pct, r.base[1] * sc.pct];
+      var paidFull = c.paymentStatus === 'Paid in Full';
+      var cur = eur && !egp ? 'EUR' : egp && !eur ? 'EGP' : b.payments.length ? 'mixed' : '';
+      // Never more than the client actually paid.
+      var paidEur = b.payments.filter(function (p) { return p.currency === 'EUR'; }).reduce(function (s, p) { return s + Number(p.amount || 0); }, 0);
+      var capped = cur === 'EUR' ? amt[0] > paidEur : amt[1] > c.paidEgp;
+      if (capped) {
+        var ratio = cur === 'EUR' ? (amt[0] ? paidEur / amt[0] : 0) : (amt[1] ? c.paidEgp / amt[1] : 0);
+        amt = [Math.round(amt[0] * ratio * 100) / 100, Math.round(amt[1] * ratio)];
+      }
+      var main = cur === 'EUR' ? VI.fmtEUR(amt[0], amt[0] % 1 ? 2 : 0) : VI.fmtEGP(amt[1]);
+      var other = cur === 'EUR' ? VI.fmtEGP(amt[1]) : VI.fmtEUR(amt[0], amt[0] % 1 ? 2 : 0);
+      document.getElementById('rfOut').innerHTML =
+        '<div class="ledger-tiles" style="margin:0">' +
+        '<div class="card"><div class="s">Refund (' + Math.round(sc.pct * 100) + '% of the refundable base)</div><div class="v num" style="color:var(--green)">' + main + '</div><div class="s num">= ' + other + '</div></div>' +
+        '<div class="card"><div class="s">Refundable base</div><div class="v num">' + (cur === 'EUR' ? VI.fmtEUR(r.base[0]) : VI.fmtEGP(r.base[1])) + '</div><div class="s">' + esc(svcNames(c.services)) + '</div></div>' +
+        '<div class="card"><div class="s">Management fee kept</div><div class="v num">' + (cur === 'EUR' ? VI.fmtEUR(r.fee[0]) : VI.fmtEGP(r.fee[1])) + '</div><div class="s">Never refunded (1.5)</div></div></div>' +
+        (capped && sc.pct ? '<div class="callout info" style="margin-top:12px">Limited to what the client has paid so far (' + (cur === 'EUR' ? VI.fmtEUR(paidEur) : VI.fmtEGP(c.paidEgp)) + ').</div>' : '') +
+        (sc.k === 'cancel14' && !paidFull ? '<div class="callout warn" style="margin-top:12px">Section 9.1 applies only when the total fee was paid in full. This client has paid ' + VI.fmtEGP(c.paidEgp) + ' of ' + VI.fmtEGP(c.totalEgp) + '.</div>' : '') +
+        (sc.k === 'visaRejected' ? '<div class="callout info" style="margin-top:12px">Needed (6.4, 8.1): the official rejection notice, proof that all instructions were followed, and notice on the same day.</div>' : '') +
+        '<p class="tiny muted" style="margin:10px 0 0">Refunds are paid in the currency the client paid' + (cur === 'mixed' ? ' (this client paid in both EGP and EUR – split accordingly)' : cur ? ' (' + cur + ')' : '') + ', using these fixed amounts with no exchange rate. Bank or transfer fees for sending the refund are deducted (8.3). Paid within 60 business days (8.2).</p>';
+    }
+    sel.onchange = upd;
+    upd();
   }
 
   function receiptPicker(paymentId) {
@@ -750,6 +903,11 @@
       (/^DRAFT/.test(cfg.policyText) ? '<div class="callout warn">This is placeholder text. Replace it with your own policy (and have it checked) before going live.</div>' : '') +
       '<textarea name="policyText" rows="14">' + esc(cfg.policyText) + '</textarea><div class="field"><label for="wn">Via Italia WhatsApp number (shown to clients after they apply)</label><input id="wn" name="whatsappNumber" type="tel" value="' + esc(cfg.whatsappNumber ? '+' + cfg.whatsappNumber : '') + '" placeholder="+20 …"></div>' +
       '<div class="row-end"><button class="btn primary">Save policy &amp; contact</button></div></div></form>' +
+      '<form class="card" id="autoForm"><div class="card-head"><h3>Emails &amp; automation</h3></div><div class="card-pad stack">' +
+      '<label class="check"><input type="checkbox" name="emailNotifications"' + (cfg.emailNotifications ? ' checked' : '') + '><span><b>Email clients automatically</b><br><span class="small muted">When you record a payment, approve documents (grouped in one email), ask for a re-upload or tick a progress step. Sent from the Via Italia Gmail in the client\'s language.</span></span></label>' +
+      '<label class="check"><input type="checkbox" name="autoReminders"' + (cfg.autoReminders ? ' checked' : '') + '><span><b>Weekly reminders</b><br><span class="small muted">Every Monday: clients who haven\'t paid 7 days after applying (not euro payers) and clients still missing documents. At most one email a week per client.</span></span></label>' +
+      '<div class="row-end"><button class="btn primary">Save</button></div>' +
+      '<div id="autoStatus"><div class="skeleton" style="height:120px"></div></div></div></form>' +
       '<div class="two-col"><form class="card" id="pwForm"><div class="card-head"><h3>Change my password</h3></div><div class="card-pad stack">' +
       '<div class="field"><label for="cp">Current password</label><input id="cp" name="current" type="password" autocomplete="current-password" required></div>' +
       '<div class="field"><label for="np">New password</label><input id="np" name="next" type="password" autocomplete="new-password" minlength="10" required><span class="hint">At least 10 characters.</span></div>' +
@@ -783,8 +941,124 @@
     saver('policyForm', async function (f) {
       S.config = await call('adminSettings', { patch: { policyText: f.policyText.value, whatsappNumber: f.whatsappNumber.value } });
     }, 'Policy saved.');
+    saver('autoForm', async function (f) {
+      S.config = await call('adminSettings', { patch: { emailNotifications: f.emailNotifications.checked, autoReminders: f.autoReminders.checked } });
+    }, 'Saved.');
+    loadAutomation();
     saver('pwForm', async function (f) { await call('adminPassword', { current: f.current.value, next: f.next.value }); }, 'Password changed.');
     saver('userForm', async function (f) { await call('adminAddUser', { name: f.name.value, username: f.username.value, password: f.password.value }); }, 'Staff account added.');
+  }
+
+  async function loadAutomation() {
+    var box = document.getElementById('autoStatus');
+    if (!box) return;
+    try {
+      var a = await call('adminAutomation', {});
+      var on = a.jobs.every(function (j) { return j.active; });
+      var JOB = { sendQueuedEmails: 'Grouped approval emails (every 10 min)', sendReminders: 'Reminders (Mondays)', weeklyBackup: 'Database backup (Sundays)' };
+      box.innerHTML = (on ? '' : '<div class="callout warn" style="margin-bottom:10px">The automatic jobs are not switched on yet. Open the Apps Script editor, choose <b>installTriggers</b> and press Run once.</div>') +
+        '<dl class="kv">' + a.jobs.map(function (j) { return '<dt>' + esc(JOB[j.name] || j.name) + '</dt><dd>' + chip(j.active ? 'On' : 'Off', j.active ? 'green' : 'gray') + '</dd>'; }).join('') +
+        '<dt>Last backup</dt><dd>' + (a.lastBackup ? VI.fmtDate(a.lastBackup, true) + (a.backupFolderUrl && !VI.DEMO ? ' · <a href="' + esc(a.backupFolderUrl) + '" target="_blank" rel="noopener">open folder ↗</a>' : '') : 'none yet') + '</dd>' +
+        '<dt>Last reminders</dt><dd>' + (a.lastReminders ? VI.fmtDate(a.lastReminders, true) + ' · ' + a.lastRemindersSent + ' sent' : 'none yet') + '</dd>' +
+        '<dt>Would get a reminder now</dt><dd>' + (a.reminderPreview.length ? a.reminderPreview.map(function (r) { return '<a href="#client/' + esc(r.id) + '">' + esc(r.id) + '</a>'; }).join(', ') : 'nobody') + '</dd>' +
+        (a.emailQuota != null ? '<dt>Emails left today</dt><dd>' + a.emailQuota + '</dd>' : '') + '</dl>' +
+        '<div class="row" style="margin-top:10px"><button type="button" class="btn ghost sm" id="runBackup">Back up now</button><button type="button" class="btn ghost sm" id="runRem">Send reminders now</button></div>';
+      document.getElementById('runBackup').onclick = function (e) { runTask('backup', e.target, 'Backup saved.'); };
+      document.getElementById('runRem').onclick = function (e) {
+        if (!confirm('Email a reminder now to ' + a.reminderPreview.length + ' client(s)? Clients reminded in the last 7 days are skipped.')) return;
+        runTask('reminders', e.target, 'Reminders sent.');
+      };
+    } catch (err) { box.innerHTML = '<div class="callout warn">' + esc(err.message) + '</div>'; }
+  }
+  async function runTask(task, btn, msg) {
+    btn.disabled = true;
+    try {
+      var r = await call('adminRunTask', { task: task });
+      VI.toast(msg + (typeof r.done === 'number' ? ' (' + r.done + ')' : ''), 'ok');
+      loadAutomation();
+    } catch (err) { VI.toast(err.message, 'error'); btn.disabled = false; }
+  }
+
+  /* ───────── Reports ───────── */
+  async function showReports() {
+    setTitle('Reports', 'reports');
+    var view = document.getElementById('view');
+    view.innerHTML = '<div class="skeleton" style="height:300px"></div>';
+    if (!S.config) S.config = await VI.api('config');
+    var data;
+    try { data = await call('adminReport', {}); }
+    catch (err) { view.innerHTML = '<div class="callout warn">' + esc(err.message) + '</div>'; return; }
+    var byId = {};
+    data.clients.forEach(function (c) { byId[c.id] = c; });
+    var month = S.reportMonth || VI.today().slice(0, 7);
+    function svcOf(c) {
+      if (!c) return [['other', 1]];
+      if (c.package === 'complete' || c.services.length === S.config.services.length) return [['package', 1]];
+      var total = c.services.reduce(function (s, k) { return s + (S.config.pricesEgp[k] || 0); }, 0) || 1;
+      return c.services.map(function (k) { return [k, (S.config.pricesEgp[k] || 0) / total]; });
+    }
+    var NAMES = { package: 'Complete Package', other: 'Other' };
+    S.config.services.forEach(function (s) { NAMES[s.key] = s.name; });
+    function stats(m) {
+      var apps = data.clients.filter(function (c) { return String(c.submittedAt || '').slice(0, 7) === m; });
+      var pays = data.payments.filter(function (p) { return String(p.date || '').slice(0, 7) === m; });
+      var income = {};
+      pays.forEach(function (p) { svcOf(byId[p.clientId]).forEach(function (x) { income[x[0]] = (income[x[0]] || 0) + p.egpAmount * x[1]; }); });
+      var appsBy = {};
+      apps.forEach(function (c) { svcOf(c).forEach(function (x) { appsBy[x[0]] = (appsBy[x[0]] || 0) + 1; }); });
+      var eur = pays.filter(function (p) { return p.currency === 'EUR'; });
+      var insta = pays.filter(function (p) { return p.currency !== 'EUR' && p.method === 'InstaPay'; });
+      var otherEgp = pays.filter(function (p) { return p.currency !== 'EUR' && p.method !== 'InstaPay'; });
+      var sum = function (l, k) { return l.reduce(function (s, p) { return s + (p[k] || 0); }, 0); };
+      return { apps: apps, appsBy: appsBy, pays: pays, income: income, total: sum(pays, 'egpAmount'),
+        eur: { n: eur.length, eur: sum(eur, 'amount'), egp: sum(eur, 'egpAmount') }, insta: { n: insta.length, egp: sum(insta, 'egpAmount') }, otherEgp: { n: otherEgp.length, egp: sum(otherEgp, 'egpAmount') },
+        euroChosen: apps.filter(function (c) { return c.payMethod === 'euro'; }).length };
+    }
+    function render() {
+      var st = stats(month);
+      var keys = S.config.services.map(function (s) { return s.key; }).concat(['package', 'other']);
+      var months = [];
+      var d = new Date(month + '-01T12:00:00');
+      for (var i = 11; i >= 0; i--) { var x = new Date(d.getFullYear(), d.getMonth() - i, 15); months.push(x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2)); }
+      var hist = months.map(function (m) { var s2 = stats(m); return { m: m, apps: s2.apps.length, total: s2.total }; });
+      var maxT = Math.max.apply(null, hist.map(function (h) { return h.total; }).concat([1]));
+      var label = function (m) { return new Date(m + '-15T12:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }); };
+      view.innerHTML = '<div class="row" style="margin-bottom:16px"><label for="rm" class="small muted">Month</label><input id="rm" type="month" value="' + month + '" style="max-width:200px"><span class="spacer"></span><button class="btn ghost sm" id="rCsv">Download CSV</button></div>' +
+        '<div class="kpis">' +
+        '<div class="card kpi" style="cursor:default"><div class="v">' + st.apps.length + '</div><div class="l">New applications</div></div>' +
+        '<div class="card kpi" style="cursor:default"><div class="v num">' + VI.fmtEGP(st.total) + '</div><div class="l">Income (' + st.pays.length + ' payment' + (st.pays.length === 1 ? '' : 's') + ')</div></div>' +
+        '<div class="card kpi" style="cursor:default"><div class="v num">' + VI.fmtEGP(st.insta.egp) + '</div><div class="l">InstaPay · ' + st.insta.n + '</div></div>' +
+        '<div class="card kpi" style="cursor:default"><div class="v num">' + VI.fmtEUR(st.eur.eur) + '</div><div class="l">Paid in euros · ' + st.eur.n + '</div></div></div>' +
+        '<div class="two-col" style="margin-top:16px"><div class="card"><div class="card-head"><h3>By service</h3></div><div class="table-wrap"><table class="data"><thead><tr><th>Service</th><th>Applications</th><th>Income (EGP)</th></tr></thead><tbody>' +
+        keys.filter(function (k) { return st.appsBy[k] || st.income[k]; }).map(function (k) {
+          return '<tr style="cursor:default"><td>' + esc(NAMES[k]) + '</td><td class="num">' + (st.appsBy[k] || 0) + '</td><td class="num">' + VI.fmtEGP(st.income[k] || 0) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (st.apps.length || st.pays.length ? '' : '<div class="empty">Nothing in this month.</div>') +
+        '<p class="tiny muted" style="margin:10px 14px">Clients with two services are split by list price. Euro payments count at the rate entered when they were recorded.</p></div>' +
+        '<div class="card"><div class="card-head"><h3>How clients paid</h3></div><div class="card-pad"><dl class="kv report-pay">' +
+        '<dt>InstaPay</dt><dd class="num">' + st.insta.n + ' · ' + VI.fmtEGP(st.insta.egp) + '</dd>' +
+        '<dt>Euros</dt><dd class="num">' + st.eur.n + ' · ' + VI.fmtEUR(st.eur.eur) + ' (' + VI.fmtEGP(st.eur.egp) + ')</dd>' +
+        '<dt>Other EGP (bank, cash)</dt><dd class="num">' + st.otherEgp.n + ' · ' + VI.fmtEGP(st.otherEgp.egp) + '</dd>' +
+        '<dt>New clients who chose euros</dt><dd>' + st.euroChosen + ' of ' + st.apps.length + '</dd></dl></div></div></div>' +
+        '<div class="card" style="margin-top:16px"><div class="card-head"><h3>Last 12 months</h3></div><div class="card-pad"><div class="month-bars">' +
+        hist.map(function (h) {
+          return '<button type="button" class="mb' + (h.m === month ? ' on' : '') + '" data-m="' + h.m + '" title="' + label(h.m) + ': ' + VI.fmtEGP(h.total) + ', ' + h.apps + ' applications"><span class="bar-v" style="height:' + Math.max(2, Math.round(h.total / maxT * 100)) + '%"></span><span class="ml">' + label(h.m).split(' ')[0] + '</span><span class="ma">' + h.apps + '</span></button>';
+        }).join('') + '</div><p class="tiny muted" style="margin:8px 0 0">Bar height = income. Number under each month = new applications. Click a month to open it.</p></div></div>';
+      document.getElementById('rm').onchange = function (e) { if (e.target.value) { month = S.reportMonth = e.target.value; render(); } };
+      view.querySelectorAll('[data-m]').forEach(function (b) { b.onclick = function () { month = S.reportMonth = b.getAttribute('data-m'); render(); }; });
+      document.getElementById('rCsv').onclick = function () {
+        var rows = [['Date', 'Client', 'Service', 'Currency', 'Amount', 'Credited EGP', 'Method']].concat(st.pays.map(function (p) {
+          var c = byId[p.clientId];
+          return [p.date, p.clientId, svcOf(c).map(function (x) { return NAMES[x[0]]; }).join(' + '), p.currency, p.amount, Math.round(p.egpAmount), p.method];
+        }));
+        var csv = rows.map(function (r) { return r.map(function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\n');
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+        a.download = 'via-italia-payments-' + month + '.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+      };
+    }
+    render();
   }
 
   /* ───────── Boot ───────── */

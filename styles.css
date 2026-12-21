@@ -553,3 +553,36 @@ html.i18n-wait body { visibility: hidden; }
 .policy-text-ar { white-space: pre-line; }
 .policy-lang-note .link-btn { font-size: inherit; }
 [dir="rtl"] .policy-text:not(.policy-text-ar) { direction: ltr; text-align: left; }
+
+/* ── v4: client progress timeline ── */
+.track { margin-bottom: 14px; }
+.track-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
+.track-list li { position: relative; display: flex; flex-direction: column; gap: 4px; font-size: .84rem; color: var(--muted); padding-top: 2px; }
+.track-list .dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .8rem; background: var(--gray-2); color: var(--muted); border: 2px solid var(--line); }
+.track-list li.done { color: var(--ink); }
+.track-list li.done .dot { background: var(--green-btn); border-color: var(--green-btn); color: #fff; }
+.track-list li.next .dot { border-color: var(--green); color: var(--green); background: var(--card); }
+.track-list li.next .t { color: var(--ink); font-weight: 600; }
+.track-list .t { line-height: 1.3; }
+.track-list .d { font-size: .76rem; color: var(--muted); }
+.track-list li.next .d { color: var(--green); font-weight: 600; }
+@media (max-width: 640px) {
+  .track-list { grid-template-columns: 1fr; gap: 0; }
+  .track-list li { flex-direction: row; align-items: center; gap: 10px; padding: 6px 0; }
+  .track-list .d { margin-inline-start: auto; }
+}
+
+/* ── v4: admin notices, progress, reports ── */
+.notice-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.progress-steps { display: grid; gap: 6px; }
+.progress-steps .check.auto { opacity: .75; }
+.month-bars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; height: 170px; align-items: end; }
+.month-bars .mb { all: unset; cursor: pointer; display: grid; grid-template-rows: 1fr auto auto; height: 100%; text-align: center; border-radius: 6px; padding: 2px; }
+.month-bars .mb:focus-visible { outline: 2px solid var(--green); }
+.month-bars .bar-v { align-self: end; background: var(--soft-bg); border: 1px solid var(--line); border-radius: 4px 4px 0 0; min-height: 2px; }
+.month-bars .mb.on .bar-v, .month-bars .mb:hover .bar-v { background: var(--green-btn); border-color: var(--green-btn); }
+.month-bars .ml { font-size: .72rem; color: var(--muted); margin-top: 4px; }
+.month-bars .ma { font-size: .72rem; font-weight: 700; }
+.kpi .v.num { white-space: nowrap; font-size: clamp(1.1rem, 2.2vw, 1.45rem); }
+.report-pay dd { white-space: nowrap; }
+.report-pay dt { min-width: 0; }

@@ -40,6 +40,8 @@
         await window.VISeed.run(call, env, backend);
         env.flush();
       }
+      // Preview only: lets the scheduled jobs (reminders, backup, grouped emails) be run by hand.
+      window.VIPreview = { backend: backend, env: env, mail: function () { return env.db.mail || []; } };
       return { call: call, env: env };
     })();
     return demoReady;
