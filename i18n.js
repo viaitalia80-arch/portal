@@ -395,6 +395,47 @@
     'Password saved. You are signed in.': 'تم حفظ كلمة المرور. تم تسجيل دخولك.',
     'This reset link has expired or was already used. Please ask for a new one.': 'انتهت صلاحية رابط إعادة التعيين أو تم استخدامه من قبل. يرجى طلب رابط جديد.',
 
+    /* Consultation booking */
+    'Email': 'البريد الإلكتروني',
+    'Full name': 'الاسم بالكامل',
+    'Via Italia – Book a consultation': 'Via Italia – احجز استشارة',
+    'Consultation': 'استشارة',
+    'Online consultation': 'استشارة أونلاين',
+    'Want more information first?': 'محتاج معلومات أكتر الأول؟',
+    'Book your personalized consultation for just': 'احجز استشارتك الشخصية مقابل',
+    '. Join us on Google Meet, in a small group of maximum 5 people, and ask us everything about studying in Italy.': ' فقط. قابلنا على Google Meet في مجموعة صغيرة بحد أقصى 5 أشخاص، واسألنا عن كل ما يخص الدراسة في إيطاليا.',
+    'Answers for your own situation': 'إجابات تناسب حالتك',
+    '1 hour online, Sunday to Thursday': 'ساعة أونلاين، من الأحد إلى الخميس',
+    'Pay by InstaPay and upload the screenshot': 'ادفع عبر إنستاباي وارفع صورة التحويل',
+    '21:00 in Egypt · 20:00 in Italy': '21:00 في مصر · 20:00 في إيطاليا',
+    'Book a consultation': 'احجز استشارة',
+    'Book your consultation': 'احجز استشارتك',
+    'Ask us your questions about studying in Italy: universities, scholarships, the visa and costs. We meet online on Google Meet, in a small group, and answer you personally.': 'اسألنا عن الدراسة في إيطاليا: الجامعات والمنح والتأشيرة والتكاليف. نتقابل أونلاين على Google Meet في مجموعة صغيرة ونجيب على أسئلتك شخصياً.',
+    '1 hour': 'ساعة واحدة',
+    '1. Choose a time': '1. اختر الموعد',
+    '2. Your details': '2. بياناتك',
+    '3. Pay and upload the screenshot': '3. ادفع وارفع صورة التحويل',
+    'Available times': 'المواعيد المتاحة',
+    'There are no free times right now. Message us on WhatsApp and we will help you.': 'لا توجد مواعيد متاحة الآن. راسلنا على واتساب وسنساعدك.',
+    'The available times could not be loaded. Please refresh the page.': 'تعذر تحميل المواعيد المتاحة. يرجى تحديث الصفحة.',
+    'Full': 'مكتمل',
+    '1 place left': 'باقي مكان واحد',
+    'We send the Google Meet link here.': 'سنرسل رابط Google Meet إلى هذا البريد.',
+    'What would you like to ask? (optional)': 'ما الذي تود أن تسأل عنه؟ (اختياري)',
+    'Payment screenshot': 'صورة التحويل',
+    'JPG, PNG or PDF, up to 10 MB.': 'صورة JPG أو PNG أو ملف PDF، بحد أقصى 10 MB.',
+    'Prefer to pay in euros?': 'تفضّل الدفع باليورو؟',
+    'Send my booking': 'أرسل الحجز',
+    'Your place is held while we check the payment. You get the Google Meet link by email once it is approved.': 'نحجز مكانك أثناء مراجعة الدفعة. يصلك رابط Google Meet على البريد الإلكتروني بعد الموافقة.',
+    'Please choose a time.': 'يرجى اختيار الموعد.',
+    'We received your booking': 'استلمنا حجزك',
+    'Your place is held. We check the payment, then email you the Google Meet link and a calendar invitation.': 'مكانك محجوز. نراجع الدفعة، ثم نرسل لك رابط Google Meet ودعوة التقويم على البريد الإلكتروني.',
+    'Back to the home page': 'العودة إلى الصفحة الرئيسية',
+    'This time is no longer available. Please choose another one.': 'هذا الموعد لم يعد متاحاً. يرجى اختيار موعد آخر.',
+    'This meeting is now full. Please choose another time.': 'اكتمل عدد هذا الموعد. يرجى اختيار موعد آخر.',
+    'You already booked this meeting with this email address.': 'لقد حجزت هذا الموعد من قبل بهذا البريد الإلكتروني.',
+    'You already have two bookings waiting for confirmation. We will contact you soon.': 'لديك حجزان في انتظار التأكيد. سنتواصل معك قريباً.',
+
     /* Preview mode only */
     'Preview mode.': 'وضع المعاينة.',
     'Data is demo data stored only in this browser.': 'البيانات تجريبية ومحفوظة في هذا المتصفح فقط.',
@@ -402,6 +443,7 @@
     'Reset all preview data in this browser?': 'إعادة ضبط كل بيانات المعاينة في هذا المتصفح؟'
   };
 
+  var WEEKDAYS = { Sunday: 'الأحد', Monday: 'الاثنين', Tuesday: 'الثلاثاء', Wednesday: 'الأربعاء', Thursday: 'الخميس', Friday: 'الجمعة', Saturday: 'السبت' };
   var MONTHS = { January: 'يناير', February: 'فبراير', March: 'مارس', April: 'أبريل', May: 'مايو', June: 'يونيو', July: 'يوليو', August: 'أغسطس', September: 'سبتمبر', October: 'أكتوبر', November: 'نوفمبر', December: 'ديسمبر' };
   function nServices(n) { n = +n; return n === 1 ? 'خدمة واحدة' : n === 2 ? 'خدمتان' : n + ' خدمات'; }
   function nDocs(n) { n = +n; return n === 1 ? 'مستند مطلوب واحد ناقص:' : n === 2 ? 'مستندان مطلوبان ناقصان:' : n + ' مستندات مطلوبة ناقصة:'; }
@@ -409,6 +451,10 @@
 
   var PATTERNS = [
     [/^(January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$/, function (m) { return MONTHS[m[1]] + ' ' + m[2]; }],
+    [/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) (\d+) (\w+)$/, function (m) { return MONTHS[m[3]] ? WEEKDAYS[m[1]] + ' ' + m[2] + ' ' + MONTHS[m[3]] : null; }],
+    [/^(\d\d:\d\d) in Egypt · (\d\d:\d\d) in Italy$/, function (m) { return m[1] + ' في مصر · ' + m[2] + ' في إيطاليا'; }],
+    [/^(\d+) places left$/, function (m) { return m[1] === '2' ? 'باقي مكانان' : 'باقي ' + m[1] + ' أماكن'; }],
+    [/^Maximum (\d+) people$/, function (m) { return 'بحد أقصى ' + m[1] + ' أشخاص'; }],
     [/^per service, or the Complete Package$/, function () { return "للخدمة الواحدة، أو الباقة الكاملة"; }],
     [/^EGP prices are fixed: (.+)\. No exchange-rate surprises\.$/, function (m) { return 'الأسعار بالجنيه ثابتة: ' + m[1].replace(/, /g, '، ') + '. بلا مفاجآت في سعر الصرف.'; }],
     [/^You save (.+) \((.+)\) compared to booking separately$/, function (m) { return 'توفّر ' + m[1] + ' (' + m[2] + ') مقارنةً بحجز كل خدمة على حدة'; }],

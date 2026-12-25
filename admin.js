@@ -100,6 +100,7 @@
       '<aside class="admin-side" id="side">' +
       '<a class="brand" href="#clients"><span class="brand-logo" role="img" aria-label="Via Italia"></span><span class="brand-tag">Admin</span></a>' +
       '<a class="side-link" data-nav="clients" href="#clients">👥 Clients <span class="count" id="navCount"></span></a>' +
+      '<a class="side-link" data-nav="meetings" href="#meetings">📅 Consultations <span class="count hidden" id="navMeet"></span></a>' +
       '<a class="side-link" data-nav="reports" href="#reports">📊 Reports</a>' +
       '<a class="side-link" data-nav="settings" href="#settings">⚙️ Settings</a>' +
       '<a class="side-link" href="index.html" target="_blank" rel="noopener">↗ View website</a>' +
@@ -125,6 +126,7 @@
       S.config = await VI.api('config');
     } catch (e) { VI.toast(e.message, 'error'); }
     route();
+    if (!/^#meetings/.test(location.hash)) call('adminMeetings').then(paintMeetCount).catch(function () { /* shown on the page itself */ });
   }
 
   window.addEventListener('hashchange', function () { if (S.auth) route(); });
@@ -134,6 +136,7 @@
     if (h[0] === 'client' && h[1]) return showClient(decodeURIComponent(h[1]), h[2] || 'overview');
     if (h[0] === 'settings') return showSettings();
     if (h[0] === 'reports') return showReports();
+    if (h[0] === 'meetings') return showMeetings();
     return showClients();
   }
 
@@ -893,7 +896,9 @@
         var base = 'price' + s.key.charAt(0).toUpperCase() + s.key.slice(1);
         return '<tr style="cursor:default"><td>' + esc(s.name) + '</td><td><input aria-label="' + esc(s.name) + ' in EUR" name="' + base + '" type="number" min="1" step="1" value="' + cfg.prices[s.key] + '" style="max-width:120px"></td>' +
           '<td><input aria-label="' + esc(s.name) + ' in EGP" name="' + base + 'Egp" type="number" min="1" step="1" value="' + cfg.pricesEgp[s.key] + '" style="max-width:160px"></td></tr>';
-      }).join('') + '</tbody></table></div>' +
+      }).join('') +
+      '<tr style="cursor:default"><td>Consultation (per person)</td><td><input aria-label="Consultation in EUR" name="priceMeeting" type="number" min="1" step="1" value="' + cfg.meeting.eur + '" style="max-width:120px"></td><td><input aria-label="Consultation in EGP" name="priceMeetingEgp" type="number" min="1" step="1" value="' + cfg.meeting.egp + '" style="max-width:160px"></td></tr>' +
+      '</tbody></table></div>' +
       '<p class="tiny muted">Two services cost the sum of both. Price changes apply to new applications; existing clients keep their agreed total fee.</p><div class="row-end"><button class="btn primary">Save prices</button></div></div></form>' +
       '<form class="card" id="payForm"><div class="card-head"><h3>InstaPay</h3></div><div class="card-pad stack">' +
       '<div class="field"><label for="ip">InstaPay payment link</label><input id="ip" name="instapayUrl" type="url" value="' + esc(cfg.instapayUrl || '') + '" placeholder="https://ipn.eg/…"><span class="hint">Clients open this link at the Payment step of the form.</span></div>' +
@@ -977,6 +982,90 @@
       VI.toast(msg + (typeof r.done === 'number' ? ' (' + r.done + ')' : ''), 'ok');
       loadAutomation();
     } catch (err) { VI.toast(err.message, 'error'); btn.disabled = false; }
+  }
+
+  /* ───────── Consultations ───────── */
+  var MEET_CHIP = { Pending: ['Payment to check', 'blue'], Approved: ['Confirmed', 'green'], Rejected: ['Refused', 'red'], Cancelled: ['Cancelled', 'gray'] };
+
+  function paintMeetCount(data) {
+    var n = data.meetings.filter(function (m) { return m.status === 'Pending'; }).length;
+    var el = document.getElementById('navMeet');
+    if (el) { el.textContent = n; el.classList.toggle('hidden', !n); }
+    return data;
+  }
+
+  function meetWhen(iso) {
+    var f = function (zone, o) { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: zone }, o)).format(new Date(iso)); };
+    var t = { hour: '2-digit', minute: '2-digit' };
+    return f('Europe/Rome', { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' + f('Europe/Rome', t) + ' Italy, ' + f('Africa/Cairo', t) + ' Egypt';
+  }
+
+  async function showMeetings() {
+    setTitle('Consultations', 'meetings');
+    var view = document.getElementById('view');
+    view.innerHTML = '<div class="card skeleton" style="height:300px"></div>';
+    try { renderMeetings(await call('adminMeetings')); }
+    catch (err) { view.innerHTML = '<div class="callout warn">' + esc(err.message) + '</div>'; }
+  }
+
+  function renderMeetings(data) {
+    paintMeetCount(data);
+    var view = document.getElementById('view');
+    var over = function (m) { return new Date(m.start).getTime() + 3600000 < Date.now(); };
+    var open = data.meetings.filter(function (m) { return m.status === 'Pending' || (m.status === 'Approved' && !over(m)); });
+    var past = data.meetings.filter(function (m) { return open.indexOf(m) < 0; }).sort(function (a, b) { return a.start < b.start ? 1 : -1; });
+    function row(m) {
+      var c = MEET_CHIP[m.status] || [m.status, 'gray'];
+      return '<div class="meet-row" data-meeting="' + esc(m.id) + '"><div><b>' + esc(m.fullName) + '</b> ' + chip(c[0], c[1]) +
+        (m.amount !== m.priceEgp ? ' <span class="chip plain amber">Entered ' + VI.fmtEGP(m.amount) + ', price ' + VI.fmtEGP(m.priceEgp) + '</span>' : ' <span class="small muted num">' + VI.fmtEGP(m.amount) + '</span>') +
+        '<p class="small muted">' + esc(m.email) + ' · +' + esc(m.whatsapp) + ' · booked ' + VI.fmtAgo(m.created) + (m.reviewedBy ? ' · ' + esc(c[0].toLowerCase()) + ' by ' + esc(m.reviewedBy) : '') + '</p>' +
+        (m.topic ? '<p class="small"><b>Wants to ask:</b> ' + esc(m.topic) + '</p>' : '') + (m.note ? '<p class="small"><b>Your note:</b> ' + esc(m.note) + '</p>' : '') + '</div>' +
+        '<div class="meet-actions"><button class="btn ghost sm" data-act="see">View screenshot</button>' +
+        (m.status === 'Pending' ? '<button class="btn primary sm" data-act="Approved">Approve</button><button class="btn danger sm" data-act="Rejected">Refuse</button>' : '') +
+        (m.status !== 'Pending' ? '<a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(VI.waLink(m.whatsapp, m.text)) + '">WhatsApp</a>' : '') +
+        (m.status === 'Approved' && !over(m) ? '<button class="btn danger sm" data-act="Cancelled">Cancel</button>' : '') + '</div></div>';
+    }
+    var days = {};
+    open.forEach(function (m) { (days[m.day] = days[m.day] || []).push(m); });
+    view.innerHTML = (open.length ? '' : '<div class="card empty">No consultations booked yet. New bookings appear here with their payment screenshot.</div>') +
+      Object.keys(days).sort().map(function (d) {
+        var list = days[d].sort(function (a, b) { return a.status === b.status ? (a.created < b.created ? -1 : 1) : a.status === 'Pending' ? -1 : 1; });
+        var meet = list.filter(function (m) { return m.meet; })[0];
+        return '<div class="card meet-day"><div class="card-head"><h3>' + esc(meetWhen(list[0].start)) + '</h3><span class="spacer"></span><span class="small muted nowrap">' + list.length + ' of ' + data.max + ' places</span>' +
+          (meet && /^https:/.test(meet.meet) ? '<a class="btn soft sm" target="_blank" rel="noopener" href="' + esc(meet.meet) + '">Open Meet ↗</a>' : '') + '</div>' + list.map(row).join('') + '</div>';
+      }).join('') +
+      (past.length ? '<details class="card" style="margin-top:18px"><summary class="card-pad" style="cursor:pointer;font-weight:600">Past, refused and cancelled (' + past.length + ')</summary>' + past.map(function (m) { return '<div class="small muted" style="padding:12px 20px 0">' + esc(meetWhen(m.start)) + '</div>' + row(m); }).join('') + '</details>' : '');
+    view.querySelectorAll('[data-act]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('[data-meeting]').getAttribute('data-meeting'), act = b.getAttribute('data-act');
+        var m = data.meetings.filter(function (x) { return x.id === id; })[0];
+        if (act === 'see') return previewFile(m.fileId, m.fileName);
+        if (act === 'Approved') return review(m, act, '', b);
+        askMeetingNote(m, act);
+      };
+    });
+  }
+
+  function askMeetingNote(m, act) {
+    var body = document.createElement('div');
+    body.innerHTML = '<p>' + (act === 'Rejected' ? 'The place becomes free again and ' : 'They are removed from the meeting and ') + esc(m.fullName) + ' gets an email.</p>' +
+      '<div class="field"><label for="mnote">Note for the client (optional)</label><textarea id="mnote" rows="3"></textarea></div>';
+    var foot = document.createElement('div');
+    foot.className = 'row-end';
+    foot.innerHTML = '<button class="btn danger">' + (act === 'Rejected' ? 'Refuse booking' : 'Cancel booking') + '</button>';
+    var d = VI.modal({ title: act === 'Rejected' ? 'Refuse this payment?' : 'Cancel this booking?', body: body, footer: foot });
+    foot.firstChild.onclick = async function (e) { if (await review(m, act, body.querySelector('#mnote').value, e.target)) d.close(); };
+  }
+
+  async function review(m, status, note, btn) {
+    btn.disabled = true;
+    try {
+      var r = await call('adminMeetingReview', { meetingId: m.id, status: status, note: note });
+      var done = { Approved: 'Approved.', Rejected: 'Booking refused.', Cancelled: 'Booking cancelled.' }[status];
+      VI.toast(done + (r.email === 'sent' ? ' Email sent.' : ' The email was not sent: use the WhatsApp button.'), r.email === 'sent' ? 'ok' : 'error');
+      renderMeetings(r);
+      return true;
+    } catch (err) { VI.toast(err.message, 'error'); btn.disabled = false; return false; }
   }
 
   /* ───────── Reports ───────── */

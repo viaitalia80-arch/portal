@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Via Italia – Book a consultation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="mark.svg">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
+<meta name="theme-color" content="#092C48">
+<script src="theme.js"></script>
+<script src="i18n.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="tricolor"></div>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
+    <nav class="site-nav">
+      <a href="index.html#services">Services &amp; prices</a>
+      <a class="btn primary sm" href="apply.html">Start application</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="section" style="padding-top:44px">
+    <div class="wrap book-wrap">
+      <span class="eyebrow">Online consultation</span>
+      <h1 class="book-title">Book your consultation</h1>
+      <p class="book-lede">Ask us your questions about studying in Italy: universities, scholarships, the visa and costs. We meet online on Google Meet, in a small group, and answer you personally.</p>
+      <div class="book-facts" id="facts"></div>
+      <div id="book"><div class="card skeleton" style="height:320px"></div></div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
+    <p class="foot-tag">From visas to universities, your Italian journey starts here with us!</p>
+    <span class="spacer"></span>
+    <div class="foot-links">
+      <a href="index.html#services">Services &amp; prices</a>
+      <a href="account.html">My account</a>
+    </div>
+    <div class="copy">© <span id="yr"></span> Via Italia · Study in Italy, step by step</div>
+  </div>
+</footer>
+<script>document.getElementById('yr').textContent = new Date().getFullYear();</script>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  'use strict';
+  VI.demoBanner();
+  var esc = VI.esc, box = document.getElementById('book'), KEY = 'vi-booking';
+  var config, slots, file = null, busy = false;
+  var st = { day: '', fullName: '', email: '', whatsapp: '', topic: '', amount: '' };
+  try { Object.assign(st, JSON.parse(sessionStorage.getItem(KEY) || '{}')); } catch (e) { /* start empty */ }
+  function save() { try { sessionStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } }
+
+  function part(iso, zone, opts) { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: zone }, opts)).format(new Date(iso)); }
+  function dayName(iso) { return part(iso, 'Europe/Rome', { weekday: 'long' }) + ' ' + part(iso, 'Europe/Rome', { day: 'numeric', month: 'long' }); }
+  function hours(iso) { var t = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }; return part(iso, 'Africa/Cairo', t) + ' in Egypt · ' + part(iso, 'Europe/Rome', t) + ' in Italy'; }
+
+  try {
+    var got = await Promise.all([VI.config(), VI.api('meetingInfo')]);
+    config = got[0]; slots = got[1].slots;
+  } catch (e) {
+    box.innerHTML = '<div class="card card-pad">The available times could not be loaded. Please refresh the page.</div>';
+    return;
+  }
+  var price = config.meeting;
+  document.getElementById('facts').innerHTML = '<span class="book-price num">' + VI.fmtEUR(price.eur) + ' = ' + VI.fmtEGP(price.egp) + '</span><span class="chip plain gray">1 hour</span><span class="chip plain gray">Maximum ' + price.max + ' people</span><span class="chip plain gray">Google Meet</span>';
+
+  function slotHtml() {
+    if (!slots.some(function (s) { return s.left > 0; })) return '<p class="muted">There are no free times right now. Message us on WhatsApp and we will help you.</p>';
+    return '<div class="slot-grid" role="radiogroup" aria-label="Available times">' + slots.map(function (s) {
+      var full = s.left < 1;
+      return '<label class="slot' + (full ? ' full' : '') + '"><input type="radio" name="day" value="' + s.day + '"' + (st.day === s.day && !full ? ' checked' : '') + (full ? ' disabled' : '') + '>' +
+        '<span><b>' + dayName(s.start) + '</b><span class="small muted">' + hours(s.start) + '</span>' +
+        '<span class="small slot-left">' + (full ? 'Full' : s.left === 1 ? '1 place left' : s.left + ' places left') + '</span></span></label>';
+    }).join('') + '</div>';
+  }
+
+  function render() {
+    if (!slots.some(function (s) { return s.day === st.day && s.left > 0; })) st.day = '';
+    var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I would like to book a consultation and pay in euros (' + VI.fmtEUR(price.eur) + ').') : '';
+    box.innerHTML = '<form id="bookForm" class="stack" novalidate>' +
+      '<div class="card card-pad"><h2>1. Choose a time</h2><div id="slotBox">' + slotHtml() + '</div></div>' +
+      '<div class="card card-pad"><h2>2. Your details</h2><div class="grid-2">' +
+      '<div class="field"><label for="bn" class="req">Full name</label><input id="bn" name="fullName" autocomplete="name" maxlength="120" value="' + esc(st.fullName) + '"></div>' +
+      '<div class="field"><label for="be" class="req">Email</label><input id="be" name="email" type="email" autocomplete="email" maxlength="120" value="' + esc(st.email) + '"><span class="hint">We send the Google Meet link here.</span></div>' +
+      '<div class="field"><label for="bw" class="req">WhatsApp number</label><input id="bw" name="whatsapp" type="tel" autocomplete="tel" maxlength="20" placeholder="+20 1X XXXX XXXX" value="' + esc(st.whatsapp) + '"></div>' +
+      '<div class="field span-all"><label for="bt">What would you like to ask? (optional)</label><textarea id="bt" name="topic" rows="3" maxlength="1000">' + esc(st.topic) + '</textarea></div></div></div>' +
+      '<div class="card card-pad"><h2>3. Pay and upload the screenshot</h2>' +
+      '<div class="muted small">Amount to pay</div><div class="book-price num">' + VI.fmtEGP(price.egp) + '</div>' +
+      (config.instapayUrl ? '<a class="btn instapay" style="margin:12px 0 8px" href="' + esc(config.instapayUrl) + '" target="_blank" rel="noopener">Pay with InstaPay ↗</a><div class="hint small muted">The InstaPay page opens in a new tab. Come back here after you pay.</div>' : '') +
+      '<div class="grid-2" style="margin-top:18px"><div class="field"><label for="ba" class="req">Amount you paid (EGP)</label><input id="ba" name="amount" type="number" min="1" step="1" inputmode="numeric" value="' + esc(st.amount || price.egp) + '"></div>' +
+      '<div class="field"><label for="bf" class="req">Payment screenshot</label><input id="bf" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"><span class="hint">JPG, PNG or PDF, up to 10 MB.</span></div></div>' +
+      (wa ? '<p class="small muted" style="margin:14px 0 0">Prefer to pay in euros? <a target="_blank" rel="noopener" href="' + esc(wa) + '">Message us on WhatsApp</a></p>' : '') + '</div>' +
+      '<div><button class="btn primary lg block" type="submit">Send my booking</button><div class="progress hidden" id="bar" style="margin-top:10px"><i></i></div>' +
+      '<p class="small muted" style="margin:10px 0 0">Your place is held while we check the payment. You get the Google Meet link by email once it is approved.</p></div></form>';
+    var f = document.getElementById('bookForm');
+    f.oninput = function (e) { var n = e.target.name; if (n && n in st) { st[n] = e.target.value; save(); } };
+    document.getElementById('bf').onchange = function (e) { file = e.target.files[0] || null; };
+    f.onsubmit = submit;
+  }
+
+  function stop(msg, id) { VI.toast(msg, 'error'); var el = document.getElementById(id); if (el) { el.scrollIntoView({ block: 'center' }); if (el.focus) el.focus(); } }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!st.day) return stop('Please choose a time.', 'slotBox');
+    if (!st.fullName.trim()) return stop('Please fill in: full name.', 'bn');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(st.email.trim())) return stop('Please check your email address.', 'be');
+    if (st.whatsapp.replace(/\D/g, '').length < 8) return stop('Please check the phone number (include the country code).', 'bw');
+    var amount = Math.round(Number(document.getElementById('ba').value));
+    if (!(amount > 0)) return stop('Enter the amount you paid in EGP.', 'ba');
+    if (!file) return stop('Please upload the screenshot of your InstaPay payment.', 'bf');
+    var btn = e.target.querySelector('[type=submit]'), bar = document.getElementById('bar');
+    busy = true; btn.disabled = true; btn.textContent = 'Sending…'; bar.classList.remove('hidden');
+    try {
+      var res = await VI.uploadFile('meetingBook', file, {
+        day: st.day, fields: { fullName: st.fullName, email: st.email, whatsapp: st.whatsapp }, topic: st.topic, amount: amount,
+        lang: window.VII18n && VII18n.active() ? 'ar' : 'en'
+      }, config.limits, function (p) { bar.firstChild.style.width = Math.round(p * 100) + '%'; });
+      try { sessionStorage.removeItem(KEY); } catch (x) { /* ignore */ }
+      box.innerHTML = '<div class="card card-pad" style="text-align:center" id="done" tabindex="-1"><h2>We received your booking</h2><p><b>' + dayName(res.start) + '</b><br><span>' + hours(res.start) + '</span></p>' +
+        '<div class="callout ok" style="text-align:start">Your place is held. We check the payment, then email you the Google Meet link and a calendar invitation.</div>' +
+        '<p style="margin:18px 0 0"><a class="btn second" href="index.html">Back to the home page</a></p></div>';
+      document.getElementById('done').scrollIntoView({ block: 'center' });
+      document.getElementById('done').focus({ preventScroll: true });
+    } catch (err) {
+      VI.toast(err.message, 'error');
+      btn.disabled = false; btn.textContent = 'Send my booking'; bar.classList.add('hidden');
+      if (err.code === 'SLOT') {
+        try {
+          slots = (await VI.api('meetingInfo')).slots; st.day = ''; save();
+          document.getElementById('slotBox').innerHTML = slotHtml();
+          document.getElementById('slotBox').scrollIntoView({ block: 'center' });
+        } catch (x) { /* keep the old list */ }
+      }
+    }
+    busy = false;
+  }
+  render();
+})();
+</script>
+</body>
+</html>

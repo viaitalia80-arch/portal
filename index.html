@@ -23,8 +23,9 @@
     <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
     <nav class="site-nav">
       <a href="#services">Services</a>
-      <a href="#how">How it works</a>
-      <a href="#documents">Documents</a>
+      <a class="nav-extra" href="#how">How it works</a>
+      <a class="nav-extra" href="#documents">Documents</a>
+      <a href="book.html">Consultation</a>
       <a href="#" data-policy>Payment policy</a>
       <a href="account.html">My account</a>
       <a class="btn primary sm" href="apply.html">Start application</a>
@@ -74,6 +75,24 @@
         <div class="card price-card"><div class="skeleton" style="height:320px"></div></div>
         <div class="card price-card"><div class="skeleton" style="height:320px"></div></div>
         <div class="card price-card"><div class="skeleton" style="height:320px"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="consultation">
+    <div class="wrap">
+      <div class="card consult">
+        <div>
+          <span class="eyebrow">Online consultation</span>
+          <h2>Want more information first?</h2>
+          <p>Book your personalized consultation for just <b class="num" id="consultEur">€3</b>. Join us on Google Meet, in a small group of maximum 5 people, and ask us everything about studying in Italy.</p>
+          <ul><li>Answers for your own situation</li><li>1 hour online, Sunday to Thursday</li><li>Pay by InstaPay and upload the screenshot</li></ul>
+        </div>
+        <div class="consult-side">
+          <div class="book-price num" id="consultPrice">€3 = EGP 199</div>
+          <div class="small muted">21:00 in Egypt · 20:00 in Italy</div>
+          <a class="btn primary lg" href="book.html">Book a consultation</a>
+        </div>
       </div>
     </div>
   </section>
@@ -231,6 +250,8 @@
 
   renderDocs();
   renderCards();
+  document.getElementById('consultEur').textContent = VI.fmtEUR(config.meeting.eur);
+  document.getElementById('consultPrice').textContent = VI.fmtEUR(config.meeting.eur) + ' = ' + egp(config.meeting.egp);
 
   document.getElementById('priceLine').innerHTML = '<span class="num">' + esc(VI.fmtEUR(config.prices.university)) + ' = <b>' + egp(config.pricesEgp.university) + '</b></span> per service, or the Complete Package <span class="num">' + esc(VI.fmtEUR(config.prices.package)) + ' = <b>' + egp(config.pricesEgp.package) + '</b></span>.';
   document.getElementById('priceNote').textContent = 'EGP prices are fixed: ' + VI.fmtEUR(config.prices.university) + ' = ' + egp(config.pricesEgp.university) + ', ' + VI.fmtEUR(config.prices.package) + ' = ' + egp(config.pricesEgp.package) + '. No exchange-rate surprises.';
