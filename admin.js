@@ -51,7 +51,7 @@
     try { status = await VI.api('adminStatus'); } catch (e) { /* show login anyway */ }
     var setup = status.needsSetup;
     app.innerHTML = '<div class="login-wrap"><form class="card login-card" id="loginForm">' +
-      '<a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Admin</small></span></a>' +
+      '<a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span><span class="brand-tag">Admin</span></a>' +
       '<h1 style="font-size:1.5rem">' + (setup ? 'Create your admin account' : 'Sign in') + '</h1>' +
       '<p class="muted small">' + (setup ? 'Enter the setup code shown in Apps Script after running setup().' : 'Staff only. Client data is confidential.') + '</p>' +
       (msg ? '<div class="callout warn" style="margin-bottom:14px">' + esc(msg) + '</div>' : '') +
@@ -98,12 +98,12 @@
   function shell() {
     app.innerHTML = '<div class="admin-shell">' +
       '<aside class="admin-side" id="side">' +
-      '<a class="brand" href="#clients"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Admin</small></span></a>' +
+      '<a class="brand" href="#clients"><span class="brand-logo" role="img" aria-label="Via Italia"></span><span class="brand-tag">Admin</span></a>' +
       '<a class="side-link" data-nav="clients" href="#clients">👥 Clients <span class="count" id="navCount"></span></a>' +
       '<a class="side-link" data-nav="reports" href="#reports">📊 Reports</a>' +
       '<a class="side-link" data-nav="settings" href="#settings">⚙️ Settings</a>' +
       '<a class="side-link" href="index.html" target="_blank" rel="noopener">↗ View website</a>' +
-      '<div class="side-foot">Signed in as<b>' + esc(S.auth.name || S.auth.username) + '</b><button class="link-btn small" id="signOut" style="color:#cfe5d7">Sign out</button></div>' +
+      '<div class="side-foot">Signed in as<b>' + esc(S.auth.name || S.auth.username) + '</b><button class="link-btn small" id="signOut" style="color:#d5e2ec">Sign out</button></div>' +
       '</aside>' +
       '<div class="admin-main"><div class="admin-top"><button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button><h1 id="pageTitle"></h1><span class="spacer"></span></div>' +
       '<div class="admin-content" id="view"></div></div></div>';

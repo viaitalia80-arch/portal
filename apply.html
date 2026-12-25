@@ -6,7 +6,11 @@
 <title>Via Italia – Application</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="mark.svg">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
+<meta name="theme-color" content="#092C48">
 <script src="theme.js"></script>
 <script src="i18n.js"></script>
 <link rel="stylesheet" href="styles.css">
@@ -15,7 +19,7 @@
 <div class="tricolor"></div>
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Study &amp; visa consulting</small></span></a>
+    <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
     <nav class="site-nav">
       <a href="index.html#services">Services &amp; prices</a>
       <a href="#" data-policy>Payment policy</a>
@@ -37,6 +41,20 @@
     </aside>
   </div>
 </main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
+    <p class="foot-tag">From visas to universities, your Italian journey starts here with us!</p>
+    <span class="spacer"></span>
+    <div class="foot-links">
+      <button class="link-btn small" data-policy>Payment &amp; Refund Policy</button>
+      <a href="account.html">My account</a>
+    </div>
+    <div class="copy">© <span id="yr"></span> Via Italia · Study in Italy, step by step</div>
+  </div>
+</footer>
+<script>document.getElementById('yr').textContent = new Date().getFullYear();</script>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
@@ -378,7 +396,7 @@
       var intro = {
         personal: ['Personal details', 'Use your name exactly as it appears in your passport.'],
         contact: ['Contact & account', 'We will send updates on WhatsApp and by email. Your account lets you sign in later to upload documents.'],
-        academic: ['Academic background', 'Tell us about your studies so far and what you want to study in Italy.']
+        academic: ['Academic background', 'Tell us what you have studied so far and what you dream of studying in Italy.']
       }[key];
       card.innerHTML = '<h2>' + intro[0] + '</h2><p class="lead">' + intro[1] + '</p><div class="grid-2">' +
         FIELDS[key].map(fieldHtml).join('') + '</div>' + (key === 'contact' ? accountHtml() : '') +
@@ -392,7 +410,7 @@
 
   function renderServices(card) {
     var qq = q();
-    card.innerHTML = '<h2>Choose your services</h2><p class="lead">Select one or more. Choosing all three applies the Complete Package price.</p>' +
+    card.innerHTML = '<h2>Choose your services</h2><p class="lead">Pick one or more. Choose all three and you get the Complete Package price.</p>' +
       '<div class="svc-pick">' + config.services.map(function (s) {
         var on = state.services.indexOf(s.key) >= 0;
         return '<label class="svc-option"><input type="checkbox" name="svc" value="' + s.key + '"' + (on ? ' checked' : '') + '>' +
@@ -631,7 +649,7 @@
     }
     function h(title, key) { return '<h3>' + title + ' <button type="button" class="link-btn" data-edit="' + stepIndex(key) + '">Edit</button></h3>'; }
     var docTypes = config.docTypes.filter(function (t) { return !t.payment && (requiredFor(t) || docsOf(t.key).length); });
-    card.innerHTML = '<h2>Review &amp; submit</h2><p class="lead">Check your details, then accept the payment policy to send your application.</p>' +
+    card.innerHTML = '<h2>Review &amp; submit</h2><p class="lead">Almost there! Check your details, accept the payment policy and send your application.</p>' +
       '<div class="review">' +
       h('Services', 'services') + '<dl><dt>Selected</dt><dd>' + esc(config.services.filter(function (s) { return qq.services.indexOf(s.key) >= 0; }).map(function (s) { return s.name; }).join(', ')) + (qq.isPackage ? ' <span class="chip green plain">Complete Package</span>' : '') + '</dd>' +
       '<dt>Total</dt><dd><b class="num">' + egp(totalDue()) + '</b> <span class="muted num">(' + VI.fmtEUR(qq.totalEur) + ')</span></dd></dl>' +
@@ -686,7 +704,7 @@
     var euro = state.payMethod === 'euro';
     var wa = config.whatsappNumber ? VI.waLink(config.whatsappNumber, 'Hello Via Italia, I just submitted my application' + (euro ? ' and I would like to pay in euros' : ' and paid by InstaPay') + '. My reference is ' + res.id + '.') : '';
     card.onsubmit = function (e) { e.preventDefault(); };
-    card.innerHTML = '<div class="done-card"><div class="tick">✓</div><h2>Application received</h2>' +
+    card.innerHTML = '<div class="done-card"><div class="tick">✓</div><h2>Your application is in!</h2>' +
       '<p class="muted">Thank you, ' + esc((state.fields.fullName || '').split(' ')[0]) + '. Your reference is <span class="ref">' + esc(res.id) + '</span>.</p>' +
       '<div class="callout ok" style="text-align:start;margin:18px 0">' + (euro ? 'You chose to pay in euros. We will contact you on WhatsApp with the euro payment details.' : 'We received your payment screenshot. We will check the payment and contact you on WhatsApp.') + '</div>' +
       (missingNames.length ? '<div class="callout warn" style="text-align:start;margin:18px 0">Still to upload: <b>' + esc(missingNames.join(', ')) + '</b>. Sign in to your account any time to add them.</div>' : '') +

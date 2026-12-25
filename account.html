@@ -6,7 +6,11 @@
 <title>Via Italia – My account</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="mark.svg">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
+<meta name="theme-color" content="#092C48">
 <script src="theme.js"></script>
 <script src="i18n.js"></script>
 <link rel="stylesheet" href="styles.css">
@@ -15,7 +19,7 @@
 <div class="tricolor"></div>
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="index.html"><span class="brand-mark">V</span><span class="brand-name">Via Italia<small>Study &amp; visa consulting</small></span></a>
+    <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
     <nav class="site-nav">
       <a href="index.html#services">Services &amp; prices</a>
       <a class="btn primary sm" href="apply.html">Start application</a>
@@ -27,7 +31,7 @@
   <div class="login-wrap" style="min-height:auto;padding:48px 0">
     <form class="card login-card" id="loginForm" novalidate>
       <h1 style="font-size:1.5rem">Sign in to your account</h1>
-      <p class="muted small">Upload your documents and payment screenshots, and follow your application.</p>
+      <p class="muted small">Welcome back! Upload your documents and see where your application is.</p>
       <div id="msg"></div>
       <div class="stack">
         <div class="field"><label for="un">Username or email</label><input id="un" name="username" autocomplete="username" autocapitalize="none" required></div>
@@ -61,6 +65,20 @@
     </form>
   </div>
 </main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-logo" role="img" aria-label="Via Italia"></span></a>
+    <p class="foot-tag">From visas to universities, your Italian journey starts here with us!</p>
+    <span class="spacer"></span>
+    <div class="foot-links">
+      <a href="index.html#services">Services &amp; prices</a>
+      <a href="account.html">My account</a>
+    </div>
+    <div class="copy">© <span id="yr"></span> Via Italia · Study in Italy, step by step</div>
+  </div>
+</footer>
+<script>document.getElementById('yr').textContent = new Date().getFullYear();</script>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
